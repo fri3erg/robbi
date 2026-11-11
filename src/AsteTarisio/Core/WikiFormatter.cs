@@ -117,6 +117,20 @@ namespace AsteTarisio.Core
             return sb.ToString();
         }
 
+        /// <summary>The old "allret" file: one line per photo with its full 1920 px link.</summary>
+        public static string FormatAllret(Catalog catalog, IDictionary<int, LotDetail> details)
+        {
+            var sb = new StringBuilder();
+            foreach (var lot in catalog.Lots.OrderBy(l => l.Lot))
+            {
+                if (lot.Withdrawn || !details.TryGetValue(lot.Lot, out LotDetail detail)) continue;
+                string desc = LotDescription(lot);
+                foreach (var p in detail.Photos)
+                    sb.Append(desc).Append(" - ").Append(catalog.Title).Append(": ").Append(ImageUrls.ForPhoto(detail.Id, p)).Append('\n');
+            }
+            return sb.ToString();
+        }
+
         public static string FormatResult(Catalog catalog, IDictionary<int, LotDetail> details)
         {
             var sb = new StringBuilder();
