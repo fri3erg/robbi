@@ -57,7 +57,11 @@ namespace AsteTarisio.Core
         public static PoliteHttp CreateDefault(Action<string> status)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            var handler = new HttpClientHandler { AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate };
+            // tarisio.com challenges the .NET Framework client but serves Windows' own curl.exe normally.
+            string curl = CurlHandler.FindCurl();
+            HttpMessageHandler handler = curl != null
+                ? (HttpMessageHandler)new CurlHandler(curl)
+                : new HttpClientHandler { AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate };
             return new PoliteHttp(handler, (t, ct) => Task.Delay(t, ct), new Random(), status);
         }
 
