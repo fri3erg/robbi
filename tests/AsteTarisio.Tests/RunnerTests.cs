@@ -1,0 +1,151 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using AsteTarisio.Core;
+using Xunit;
+
+namespace AsteTarisio.Tests
+{
+    public class RunnerTests : IDisposable
+    {
+        private readonly string _dir = Path.Combine(Path.GetTempPath(), "AsteTarisioTests-" + Guid.NewGuid().ToString("N"));
+        private readonly HashSet<int> _missingLots = new HashSet<int>();
+        private readonly FakeHandler _handler;
+
+        public RunnerTests()
+        {
+            Directory.CreateDirectory(_dir);
+            _handler = new FakeHandler(Serve);
+        }
+
+        public void Dispose()
+        {
+            try { Directory.Delete(_dir, true); } catch { }
+        }
+
+        private HttpResponseMessage Serve(HttpRequestMessage r)
+        {
+            string url = r.RequestUri.ToString();
+            if (url == "https://tarisio.com/auctions/catalog/3240")
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(TestFiles.Read("catalog-3240.html")) };
+            if (url.StartsWith("https://tarisio.com/api/lot/3240/"))
+            {
+                int lot = int.Parse(url.Substring(url.LastIndexOf('/') + 1));
+                if (_missingLots.Contains(lot)) return new HttpResponseMessage(HttpStatusCode.NotFound);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(TestFiles.Read("lot-3240-" + lot + ".json")) };
+            }
+            if (url.StartsWith(ImageUrls.Host))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[] { 1, 2, 3 }) };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+
+        private Runner MakeRunner() =>
+            new Runner(new PoliteHttp(_handler, (t, ct) => Task.CompletedTask, new Random(1), s => { }), _dir);
+
+        private static Catalog ThreeLots()
+        {
+            var c = CatalogParser.Parse(TestFiles.Read("catalog-3240.html"));
+            c.Lots = c.Lots.Where(l => l.Lot == 1 || l.Lot == 2 || l.Lot == 21).ToList();
+            return c;
+        }
+
+        private static int PhotoCount(int lot) => LotParser.Parse(TestFiles.Read("lot-3240-" + lot + ".json")).Photos.Count;
+
+        [Fact]
+        public async Task Run_WritesResultBeforePhotos()
+        {
+            var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
+            string path = Path.Combine(_dir, "Risultati", "3240", "result.txt");
+            Assert.Equal(path, result.ResultPath);
+            byte[] bytes = File.ReadAllBytes(path);
+            Assert.Equal((byte)'O', bytes[0]); // no BOM
+            Assert.Equal(result.ResultText, File.ReadAllText(path));
+            Assert.StartsWith("October 2026 London Fine Instruments & Bows\n", result.ResultText);
+            Assert.True(File.Exists(Path.Combine(_dir, "Risultati", "3240", "allret.txt")));
+            Assert.False(Directory.Exists(Path.Combine(_dir, "Foto")));
+        }
+
+        [Fact]
+        public async Task Run_DownloadsOnlyTickedLots()
+        {
+            var progress = new List<RunStatus>();
+            var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int> { 2 }, new SyncProgress(progress), CancellationToken.None);
+            string lotDir = Path.Combine(_dir, "Foto", "3240", "Lotto 2");
+            Assert.Equal(PhotoCount(2), Directory.GetFiles(lotDir).Length);
+            Assert.Single(Directory.GetDirectories(Path.Combine(_dir, "Foto", "3240")));
+            Assert.Equal(PhotoCount(2), result.PhotosSaved);
+            Assert.Empty(Directory.GetFiles(lotDir, "*.part"));
+            Assert.Equal(1.0, progress.Last().Fraction, 3);
+        }
+
+        [Fact]
+        public async Task Run_SkipsExistingPhotos()
+        {
+            var detail = LotParser.Parse(TestFiles.Read("lot-3240-2.json"));
+            var first = PhotoTargets.For(_dir, 3240, 2, detail)[0];
+            Directory.CreateDirectory(Path.GetDirectoryName(first.FilePath));
+            File.WriteAllBytes(first.FilePath, new byte[] { 9 });
+
+            var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int> { 2 }, null, CancellationToken.None);
+
+            Assert.DoesNotContain(_handler.Requests, r => r.RequestUri.ToString() == first.Url);
+            Assert.Equal(new byte[] { 9 }, File.ReadAllBytes(first.FilePath));
+            Assert.Equal(PhotoCount(2) - 1, result.PhotosSaved);
+        }
+
+        [Fact]
+        public async Task Run_LotFailureIsSkippedNotFatal()
+        {
+            _missingLots.Add(21);
+            var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
+            Assert.Contains(result.Skipped, s => s.Contains("Lotto 21"));
+            Assert.Contains("*21 ", result.ResultText);
+            Assert.True(File.Exists(Path.Combine(_dir, "Risultati", "log.txt")));
+        }
+
+        [Fact]
+        public async Task Run_Cancelled_StillWritesText()
+        {
+            var cts = new CancellationTokenSource();
+            var progress = new SyncProgress(new List<RunStatus>(), s => { if (s.Message.Contains("lotto 2")) cts.Cancel(); });
+            var runner = new Runner(new PoliteHttp(_handler, (t, ct) => { ct.ThrowIfCancellationRequested(); return Task.CompletedTask; }, new Random(1), s => { }), _dir);
+            var result = await runner.RunAsync(ThreeLots(), new HashSet<int>(), progress, cts.Token);
+            Assert.True(result.Cancelled);
+            Assert.True(File.Exists(result.ResultPath));
+        }
+
+        [Fact]
+        public async Task Load_ParsesCatalog()
+        {
+            var c = await MakeRunner().LoadCatalogAsync("https://tarisio.com/auctions/catalog/3240", CancellationToken.None);
+            Assert.Equal(124, c.Lots.Count);
+        }
+
+        [Fact]
+        public async Task Load_404_ThrowsCatalogGone()
+        {
+            await Assert.ThrowsAsync<CatalogGoneException>(() => MakeRunner().LoadCatalogAsync("3999", CancellationToken.None));
+        }
+
+        [Fact]
+        public async Task Load_BadInput_ThrowsArgument()
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() => MakeRunner().LoadCatalogAsync("ciao", CancellationToken.None));
+            Assert.Empty(_handler.Requests);
+        }
+
+        /// <summary>IProgress that reports synchronously (Progress&lt;T&gt; posts to the thread pool).</summary>
+        private class SyncProgress : IProgress<RunStatus>
+        {
+            private readonly List<RunStatus> _list;
+            private readonly Action<RunStatus> _then;
+            public SyncProgress(List<RunStatus> list, Action<RunStatus> then = null) { _list = list; _then = then; }
+            public void Report(RunStatus value) { _list.Add(value); _then?.Invoke(value); }
+        }
+    }
+}

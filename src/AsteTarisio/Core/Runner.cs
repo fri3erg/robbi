@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace AsteTarisio.Core
+{
+    public class RunStatus
+    {
+        public double Fraction { get; set; }
+        public string Message { get; set; }
+    }
+
+    public class RunResult
+    {
+        public string ResultText { get; set; }
+        public string ResultPath { get; set; }
+        public List<string> Skipped { get; } = new List<string>();
+        public int PhotosSaved { get; set; }
+        public bool Cancelled { get; set; }
+    }
+
+    /// <summary>The catalog is no longer online (Tarisio removes it about a month after the auction).</summary>
+    public class CatalogGoneException : Exception
+    {
+        public CatalogGoneException(int saleId) : base("Catalog " + saleId + " not found") { }
+    }
+
+    /// <summary>Stage 1: lot data for every lot → result.txt/allret.txt. Stage 2: photos of the ticked lots.</summary>
+    public class Runner
+    {
+        private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+        private readonly PoliteHttp _http;
+        private readonly string _baseDir;
+
+        public Runner(PoliteHttp http, string baseDir)
+        {
+            _http = http;
+            _baseDir = baseDir;
+        }
+
+        public async Task<Catalog> LoadCatalogAsync(string input, CancellationToken ct)
+        {
+            if (!CatalogInput.TryParseSaleId(input, out int saleId))
+                throw new ArgumentException("Indirizzo non riconosciuto: incolla l'indirizzo del catalogo Tarisio oppure solo il numero (per esempio 3240).");
+
+            string url = CatalogInput.CatalogUrl(saleId);
+            string html;
+            try
+            {
+                html = await _http.GetStringAsync(url, "https://tarisio.com/auctions/auction-calendar", PaceKind.Page, ct).ConfigureAwait(false);
+            }
+            catch (HttpGoneException)
+            {
+                Log.Write(_baseDir, "Catalog " + saleId + " returned 404");
+                throw new CatalogGoneException(saleId);
+            }
+
+            Catalog catalog;
+            try
+            {
+                catalog = CatalogParser.Parse(html);
+            }
+            catch (FormatException e)
+            {
+                Log.Write(_baseDir, "Catalog " + saleId + " not parsable: " + e);
+                throw new CatalogGoneException(saleId);
+            }
+            if (catalog.SaleId == 0) catalog.SaleId = saleId;
+            Log.Write(_baseDir, "Loaded catalog " + saleId + " with " + catalog.Lots.Count + " lots");
+            return catalog;
+        }
+
+        public async Task<RunResult> RunAsync(Catalog c, ISet<int> photoLots, IProgress<RunStatus> progress, CancellationToken ct)
+        {
+            var result = new RunResult();
+            var details = new Dictionary<int, LotDetail>();
+            string catalogUrl = CatalogInput.CatalogUrl(c.SaleId);
+            string sale = c.SaleId.ToString(CultureInfo.InvariantCulture);
+
+            var lots = c.Lots.Where(l => !l.Withdrawn).OrderBy(l => l.Lot).ToList();
+            var ticked = lots.Where(l => photoLots.Contains(l.Lot)).ToList();
+            int total = lots.Count + ticked.Sum(l => l.NPhotos);
+            int done = 0;
+            void Report(string message) =>
+                progress?.Report(new RunStatus { Fraction = total == 0 ? 1 : Math.Min(1.0, (double)done / total), Message = message });
+
+            // Stage 1: lot data.
+            try
+            {
+                for (int i = 0; i < lots.Count; i++)
+                {
+                    var lot = lots[i];
+                    Report("Dati del lotto " + lot.Lot + " (" + (i + 1) + " di " + lots.Count + ")");
+                    try
+                    {
+                        string json = await _http.GetStringAsync("https://tarisio.com/api/lot/" + sale + "/" + lot.Lot, catalogUrl, PaceKind.Lot, ct).ConfigureAwait(false);
+                        details[lot.Lot] = LotParser.Parse(json);
+                    }
+                    catch (Exception e) when (!(e is OperationCanceledException))
+                    {
+                        result.Skipped.Add("Lotto " + lot.Lot + ": dati non scaricati");
+                        Log.Write(_baseDir, "Lot " + lot.Lot + " failed: " + e);
+                    }
+                    done++;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                result.Cancelled = true;
+            }
+
+            WriteTextFiles(c, details, result);
+            if (result.Cancelled) return result;
+
+            // Stage 2: photos of the ticked lots.
+            var targets = new List<(int Lot, PhotoTarget Target)>();
+            foreach (var lot in ticked)
+                if (details.TryGetValue(lot.Lot, out LotDetail d))
+                    targets.AddRange(PhotoTargets.For(_baseDir, c.SaleId, lot.Lot, d).Select(t => (lot.Lot, t)));
+            total = lots.Count + targets.Count;
+
+            try
+            {
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    var (lotNo, target) = targets[i];
+                    if (File.Exists(target.FilePath)) { done++; continue; }
+                    Report("Foto " + (i + 1) + " di " + targets.Count + " (lotto " + lotNo + ")");
+                    try
+                    {
+                        byte[] bytes = await _http.GetBytesAsync(target.Url, catalogUrl, PaceKind.Photo, ct).ConfigureAwait(false);
+                        Directory.CreateDirectory(Path.GetDirectoryName(target.FilePath));
+                        string part = target.FilePath + ".part";
+                        File.WriteAllBytes(part, bytes);
+                        if (File.Exists(target.FilePath)) File.Delete(part);
+                        else File.Move(part, target.FilePath);
+                        result.PhotosSaved++;
+                    }
+                    catch (Exception e) when (!(e is OperationCanceledException))
+                    {
+                        result.Skipped.Add("Lotto " + lotNo + ": foto " + Path.GetFileName(target.FilePath) + " non scaricata");
+                        Log.Write(_baseDir, "Photo " + target.Url + " failed: " + e);
+                    }
+                    done++;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                result.Cancelled = true;
+                return result;
+            }
+
+            Report("Fatto");
+            Log.Write(_baseDir, "Run finished for " + sale + ": " + result.PhotosSaved + " photos, " + result.Skipped.Count + " skipped");
+            return result;
+        }
+
+        private void WriteTextFiles(Catalog c, Dictionary<int, LotDetail> details, RunResult result)
+        {
+            string dir = Path.Combine(_baseDir, "Risultati", c.SaleId.ToString(CultureInfo.InvariantCulture));
+            Directory.CreateDirectory(dir);
+            result.ResultText = WikiFormatter.FormatResult(c, details);
+            result.ResultPath = Path.Combine(dir, "result.txt");
+            File.WriteAllText(result.ResultPath, result.ResultText, Utf8NoBom);
+            File.WriteAllText(Path.Combine(dir, "allret.txt"), WikiFormatter.FormatAllret(c, details), Utf8NoBom);
+        }
+    }
+}
