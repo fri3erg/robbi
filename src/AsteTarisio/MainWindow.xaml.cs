@@ -43,6 +43,7 @@ namespace AsteTarisio
             LotGrid.IsEnabled = !_busy;
             StopButton.IsEnabled = _busy && _cts != null;
             CopyButton.IsEnabled = _resultText != null;
+            SaveTextButton.IsEnabled = _resultText != null;
         }
 
         private void SetBusy(bool busy)
@@ -60,6 +61,7 @@ namespace AsteTarisio
 
         private async void LoadButton_Click(object sender, RoutedEventArgs e)
         {
+            _cts = new CancellationTokenSource();
             SetBusy(true);
             _resultText = null;
             Loader.Progress = 0;
@@ -67,7 +69,7 @@ namespace AsteTarisio
             StatusText.Text = "Carico il catalogo…";
             try
             {
-                var catalog = await _runner.LoadCatalogAsync(UrlBox.Text, CancellationToken.None);
+                var catalog = await _runner.LoadCatalogAsync(UrlBox.Text, _cts.Token);
                 _catalog = catalog;
                 _rows.Clear();
                 foreach (var lot in catalog.Lots)
@@ -93,6 +95,10 @@ namespace AsteTarisio
             {
                 StatusText.Text = "Questo catalogo non è più online: Tarisio lo toglie circa un mese dopo l'asta.";
             }
+            catch (OperationCanceledException)
+            {
+                StatusText.Text = "Caricamento fermato.";
+            }
             catch (Exception ex)
             {
                 Log.Write(_baseDir, "Load failed: " + ex);
@@ -100,6 +106,8 @@ namespace AsteTarisio
             }
             finally
             {
+                _cts.Dispose();
+                _cts = null;
                 SetBusy(false);
             }
         }
@@ -151,7 +159,12 @@ namespace AsteTarisio
                 _resultText = result.ResultText;
                 string folder = Path.Combine("Risultati", _catalog.SaleId.ToString(CultureInfo.InvariantCulture));
                 string message;
-                if (result.Cancelled)
+                if (result.SiteBlocked)
+                {
+                    message = "Il sito non risponde più e mi sono fermato per non disturbarlo. Il testo raccolto finora è in "
+                              + folder + ". Riprova più tardi con «Avvia»: riprendo da dove mi sono fermato.";
+                }
+                else if (result.Cancelled)
                 {
                     message = "Fermato. Il testo raccolto finora è in " + folder + ". " + result.PhotosSaved + " foto salvate.";
                 }
@@ -200,6 +213,31 @@ namespace AsteTarisio
                 }
             }
             StatusText.Text = "Non riesco a copiare il testo. Riprova tra un attimo.";
+        }
+
+        private void SaveTextButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_resultText == null || _catalog == null) return;
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Salva il testo per il wiki",
+                FileName = ResultFiles.SuggestedName(_catalog),
+                DefaultExt = ".txt",
+                Filter = "File di testo (*.txt)|*.txt",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                OverwritePrompt = true,
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                File.WriteAllText(dialog.FileName, _resultText, new System.Text.UTF8Encoding(false));
+                StatusText.Text = "Testo salvato in " + dialog.FileName;
+            }
+            catch (Exception ex)
+            {
+                Log.Write(_baseDir, "Save text failed: " + ex);
+                StatusText.Text = "Non riesco a salvare il file. Prova un'altra cartella.";
+            }
         }
 
         private void OpenFolder_Click(object sender, RoutedEventArgs e)

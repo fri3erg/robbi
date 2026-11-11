@@ -25,6 +25,9 @@ namespace AsteTarisio.Core
         public List<string> Skipped { get; } = new List<string>();
         public int PhotosSaved { get; set; }
         public bool Cancelled { get; set; }
+
+        /// <summary>The site refused several requests in a row; the run stopped early to leave it alone.</summary>
+        public bool SiteBlocked { get; set; }
     }
 
     /// <summary>The catalog is no longer online (Tarisio removes it about a month after the auction).</summary>
@@ -96,6 +99,7 @@ namespace AsteTarisio.Core
             // a live auction is always fetched fresh because its prices still change.
             string dataDir = Path.Combine(_baseDir, "Risultati", sale, "dati");
             Directory.CreateDirectory(dataDir);
+            int refusedInARow = 0;
             try
             {
                 for (int i = 0; i < lots.Count; i++)
@@ -114,12 +118,20 @@ namespace AsteTarisio.Core
                     {
                         string json = await _http.GetStringAsync("https://tarisio.com/api/lot/" + sale + "/" + lot.Lot, catalogUrl, PaceKind.Lot, ct).ConfigureAwait(false);
                         details[lot.Lot] = LotParser.Parse(json);
-                        WriteAtomic(savedPath, json);
+                        refusedInARow = 0;
+                        // Live data is never kept: a later run after the close must fetch the final bids.
+                        if (!c.IsActive) WriteAtomic(savedPath, json);
                     }
                     catch (Exception e) when (!(e is OperationCanceledException))
                     {
                         result.Skipped.Add("Lotto " + lot.Lot + ": dati non scaricati");
                         Log.Write(_baseDir, "Lot " + lot.Lot + " failed: " + e);
+                        if (e is HttpGaveUpException && ++refusedInARow >= MaxRefusedInARow)
+                        {
+                            result.SiteBlocked = true;
+                            Log.Write(_baseDir, "Site refused " + refusedInARow + " lots in a row; stopping");
+                            break;
+                        }
                     }
                     done++;
                 }
@@ -130,7 +142,7 @@ namespace AsteTarisio.Core
             }
 
             WriteTextFiles(c, details, result);
-            if (result.Cancelled) return result;
+            if (result.Cancelled || result.SiteBlocked) return result;
             progress?.Report(new RunStatus
             {
                 Fraction = total == 0 ? 1 : (double)done / total,
@@ -139,6 +151,7 @@ namespace AsteTarisio.Core
             });
 
             // Stage 2: photos of the ticked lots.
+            refusedInARow = 0;
             var targets = new List<(int Lot, PhotoTarget Target)>();
             foreach (var lot in ticked)
                 if (details.TryGetValue(lot.Lot, out LotDetail d))
@@ -155,6 +168,8 @@ namespace AsteTarisio.Core
                     try
                     {
                         byte[] bytes = await _http.GetBytesAsync(target.Url, catalogUrl, PaceKind.Photo, ct).ConfigureAwait(false);
+                        if (!IsJpeg(bytes)) throw new InvalidDataException("Not a JPEG (" + bytes.Length + " bytes)");
+                        refusedInARow = 0;
                         Directory.CreateDirectory(Path.GetDirectoryName(target.FilePath));
                         string part = target.FilePath + ".part";
                         File.WriteAllBytes(part, bytes);
@@ -166,6 +181,12 @@ namespace AsteTarisio.Core
                     {
                         result.Skipped.Add("Lotto " + lotNo + ": foto " + Path.GetFileName(target.FilePath) + " non scaricata");
                         Log.Write(_baseDir, "Photo " + target.Url + " failed: " + e);
+                        if ((e is HttpGaveUpException || e is InvalidDataException) && ++refusedInARow >= MaxRefusedInARow)
+                        {
+                            result.SiteBlocked = true;
+                            Log.Write(_baseDir, "Site refused " + refusedInARow + " photos in a row; stopping");
+                            break;
+                        }
                     }
                     done++;
                 }
@@ -180,6 +201,11 @@ namespace AsteTarisio.Core
             Log.Write(_baseDir, "Run finished for " + sale + ": " + result.PhotosSaved + " photos, " + result.Skipped.Count + " skipped");
             return result;
         }
+
+        /// <summary>After this many refusals in a row the run stops instead of waiting minutes per item.</summary>
+        private const int MaxRefusedInARow = 3;
+
+        private static bool IsJpeg(byte[] b) => b != null && b.Length > 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;
 
         private LotDetail TryReadSaved(string path)
         {

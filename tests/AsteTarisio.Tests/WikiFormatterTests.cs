@@ -34,6 +34,10 @@ namespace AsteTarisio.Tests
         [InlineData("A cello bow by Richard Grünke", false, "A CELLO BOW BY [[Richard Grünke]]")]
         // Old quirk kept on purpose: the maker name stops at the first "for".
         [InlineData("A violin by Hans Forster", false, "A VIOLIN BY [[Hans]] FORSTER")]
+        // Maker starting with "For": the old code would crash; fall through to the next rule.
+        [InlineData("A violin bow by Forster", false, "A VIOLIN BOW BY [[Forster]]")]
+        [InlineData("A violin bow by Forster", true, "A VIOLIN BOW BY [[Forster]] (Unsold Lots)")]
+        [InlineData("A violin bow made for Ford", false, "A VIOLIN BOW MADE FOR [[Ford]]")]
         public void LotDescription_MatchesOld(string desc, bool unsold, string expected)
         {
             Assert.Equal(expected, WikiFormatter.LotDescription(new CatalogLot { Desc = desc, Unsold = unsold }));

@@ -15,6 +15,8 @@ namespace AsteTarisio.Tests
     {
         private readonly string _dir = Path.Combine(Path.GetTempPath(), "AsteTarisioTests-" + Guid.NewGuid().ToString("N"));
         private readonly HashSet<int> _missingLots = new HashSet<int>();
+        private bool _imagesAreHtml;
+        private bool _siteBlocked;
         private readonly FakeHandler _handler;
 
         public RunnerTests()
@@ -33,6 +35,8 @@ namespace AsteTarisio.Tests
             string url = r.RequestUri.ToString();
             if (url == "https://tarisio.com/auctions/catalog/3240")
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(TestFiles.Read("catalog-3240.html")) };
+            if (_siteBlocked && url.StartsWith("https://tarisio.com/api/"))
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             if (url.StartsWith("https://tarisio.com/api/lot/3240/"))
             {
                 int lot = int.Parse(url.Substring(url.LastIndexOf('/') + 1));
@@ -40,7 +44,11 @@ namespace AsteTarisio.Tests
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(TestFiles.Read("lot-3240-" + lot + ".json")) };
             }
             if (url.StartsWith(ImageUrls.Host))
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[] { 1, 2, 3 }) };
+            {
+                if (_imagesAreHtml)
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html>Just a moment...</html>") };
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3 }) };
+            }
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
 
@@ -177,6 +185,44 @@ namespace AsteTarisio.Tests
             int before = LotRequests();
             await MakeRunner().RunAsync(c, new HashSet<int>(), null, CancellationToken.None);
             Assert.Equal(before * 2, LotRequests());
+        }
+
+        [Fact]
+        public async Task Run_ActiveThenClosed_RefetchesLotData()
+        {
+            var live = ThreeLots();
+            live.IsActive = true;
+            await MakeRunner().RunAsync(live, new HashSet<int>(), null, CancellationToken.None);
+            int before = LotRequests();
+
+            await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
+
+            Assert.Equal(before * 2, LotRequests());
+        }
+
+        [Fact]
+        public async Task Run_SiteBlocked_StopsAfterThreeLotsInARow()
+        {
+            _siteBlocked = true;
+            var full = CatalogParser.Parse(TestFiles.Read("catalog-3240.html"));
+            var result = await MakeRunner().RunAsync(full, new HashSet<int> { 1 }, null, CancellationToken.None);
+
+            int distinctLots = _handler.Requests.Select(r => r.RequestUri.ToString()).Where(u => u.Contains("/api/lot/")).Distinct().Count();
+            Assert.Equal(3, distinctLots);
+            Assert.True(result.SiteBlocked);
+            Assert.True(File.Exists(result.ResultPath));
+            Assert.DoesNotContain(_handler.Requests, r => r.RequestUri.ToString().StartsWith(ImageUrls.Host));
+        }
+
+        [Fact]
+        public async Task Run_NonImageResponse_IsNotSavedAsPhoto()
+        {
+            _imagesAreHtml = true;
+            var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int> { 2 }, null, CancellationToken.None);
+            Assert.Equal(0, result.PhotosSaved);
+            Assert.False(Directory.Exists(Path.Combine(_dir, "Foto", "3240", "Lotto 2"))
+                         && Directory.GetFiles(Path.Combine(_dir, "Foto", "3240", "Lotto 2")).Length > 0);
+            Assert.Contains(result.Skipped, s => s.StartsWith("Lotto 2: foto"));
         }
 
         [Fact]

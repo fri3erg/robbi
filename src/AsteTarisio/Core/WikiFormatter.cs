@@ -55,10 +55,12 @@ namespace AsteTarisio.Core
             if (end <= 0)
             {
                 end = lower.IndexOf("for", byIndex, StringComparison.Ordinal) - 1;
-                if (end <= 0)
+                // The old code tested "<= 0"; "< byIndex" also skips a name that starts with "For" (e.g. Forster),
+                // which made the old program crash. Every other case behaves exactly as before.
+                if (end < byIndex)
                 {
                     end = lower.IndexOf("(unsold", byIndex, StringComparison.Ordinal) - 1;
-                    if (end <= 0) end = d.Length;
+                    if (end < byIndex) end = d.Length;
                 }
             }
             string name = d.Substring(byIndex, end - byIndex);
