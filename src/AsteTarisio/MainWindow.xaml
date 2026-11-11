@@ -85,7 +85,7 @@
         <Border Grid.Row="6" Background="#0DFFFFFF" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                 CornerRadius="8" Padding="14,10">
             <DockPanel>
-                <ui:FHoleLoader x:Name="Loader" DockPanel.Dock="Left" Width="44" Height="108" Margin="0,0,18,0" />
+                <ui:FHoleLoader x:Name="Loader" DockPanel.Dock="Left" Width="60" Height="147" Margin="0,0,20,0" />
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="PercentText" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource TitleBrush}" Text="" />
                     <TextBlock x:Name="StatusText" TextWrapping="Wrap" FontSize="15"

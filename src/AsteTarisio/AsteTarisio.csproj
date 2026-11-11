@@ -7,6 +7,13 @@
     <AssemblyName>AsteTarisio</AssemblyName>
     <RootNamespace>AsteTarisio</RootNamespace>
     <Nullable>disable</Nullable>
+    <Product>Aste Tarisio</Product>
+    <AssemblyTitle>Aste Tarisio</AssemblyTitle>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
