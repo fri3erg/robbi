@@ -1,0 +1,52 @@
+using System;
+using System.Collections.Generic;
+
+namespace AsteTarisio.Core
+{
+    public class Catalog
+    {
+        public int SaleId { get; set; }
+        public string Title { get; set; }
+        public string CurrencySymbol { get; set; }
+        public bool IsActive { get; set; }
+        public List<CatalogLot> Lots { get; set; } = new List<CatalogLot>();
+    }
+
+    public class CatalogLot
+    {
+        public int Lot { get; set; }
+        public int Id { get; set; }
+        public string Desc { get; set; }
+        public int BidCount { get; set; }
+        public double? Hammer { get; set; }
+        public double? BuyerPremium { get; set; }
+        public double? CurBid { get; set; }
+        public double? OpeningBid { get; set; }
+        public bool Unsold { get; set; }
+        public bool Withdrawn { get; set; }
+        public int NPhotos { get; set; }
+    }
+
+    public class LotDetail
+    {
+        public int Id { get; set; }
+        public List<Photo> Photos { get; set; } = new List<Photo>();
+        public List<Bid> Bids { get; set; } = new List<Bid>();
+    }
+
+    public class Photo
+    {
+        public string Filename { get; set; }
+        public string Src { get; set; }
+        public long ImgId { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+    }
+
+    public class Bid
+    {
+        public string Bidder { get; set; }
+        public double Amount { get; set; }
+        public DateTime Date { get; set; }
+    }
+}
