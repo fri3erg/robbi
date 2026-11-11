@@ -84,6 +84,18 @@ namespace AsteTarisio.Tests
         }
 
         [Fact]
+        public async Task Run_ReportsTextReadyBeforeFirstPhoto()
+        {
+            var progress = new List<RunStatus>();
+            await MakeRunner().RunAsync(ThreeLots(), new HashSet<int> { 2 }, new SyncProgress(progress), CancellationToken.None);
+            int textAt = progress.FindIndex(s => s.ResultText != null);
+            int firstPhotoAt = progress.FindIndex(s => s.Message.StartsWith("Foto "));
+            Assert.True(textAt >= 0, "no status carried the text");
+            Assert.True(textAt < firstPhotoAt, "text must be ready before photos start");
+            Assert.StartsWith("October 2026 London", progress[textAt].ResultText);
+        }
+
+        [Fact]
         public async Task Run_SkipsExistingPhotos()
         {
             var detail = LotParser.Parse(TestFiles.Read("lot-3240-2.json"));

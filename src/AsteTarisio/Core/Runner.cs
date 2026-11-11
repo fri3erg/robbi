@@ -13,6 +13,9 @@ namespace AsteTarisio.Core
     {
         public double Fraction { get; set; }
         public string Message { get; set; }
+
+        /// <summary>Set once, as soon as result.txt is written (before photos start).</summary>
+        public string ResultText { get; set; }
     }
 
     public class RunResult
@@ -116,6 +119,12 @@ namespace AsteTarisio.Core
 
             WriteTextFiles(c, details, result);
             if (result.Cancelled) return result;
+            progress?.Report(new RunStatus
+            {
+                Fraction = total == 0 ? 1 : (double)done / total,
+                Message = ticked.Count > 0 ? "Testo pronto. Ora scarico le foto, con calma." : "Testo pronto.",
+                ResultText = result.ResultText,
+            });
 
             // Stage 2: photos of the ticked lots.
             var targets = new List<(int Lot, PhotoTarget Target)>();

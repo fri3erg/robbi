@@ -1,12 +1,241 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
 using System.Windows;
+using System.Windows.Input;
+using AsteTarisio.Core;
+using AsteTarisio.Ui;
 
 namespace AsteTarisio
 {
     public partial class MainWindow : Window
     {
+        private readonly string _baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        private readonly ObservableCollection<LotRow> _rows = new ObservableCollection<LotRow>();
+        private readonly Runner _runner;
+        private Catalog _catalog;
+        private CancellationTokenSource _cts;
+        private string _resultText;
+        private bool _busy;
+
         public MainWindow()
         {
             InitializeComponent();
+            LotGrid.ItemsSource = _rows;
+            var http = PoliteHttp.CreateDefault(status => Dispatcher.BeginInvoke(new Action(() => StatusText.Text = status)));
+            _runner = new Runner(http, _baseDir);
+            UpdateButtons();
+            UrlBox.Focus();
+        }
+
+        private void UpdateButtons()
+        {
+            LoadButton.IsEnabled = !_busy;
+            UrlBox.IsEnabled = !_busy;
+            StartButton.IsEnabled = !_busy && _catalog != null;
+            SelectAllButton.IsEnabled = !_busy && _catalog != null;
+            SelectNoneButton.IsEnabled = !_busy && _catalog != null;
+            LotGrid.IsEnabled = !_busy;
+            StopButton.IsEnabled = _busy && _cts != null;
+            CopyButton.IsEnabled = _resultText != null;
+        }
+
+        private void SetBusy(bool busy)
+        {
+            _busy = busy;
+            Loader.IsRunning = busy;
+            Mouse.OverrideCursor = null;
+            UpdateButtons();
+        }
+
+        private void UrlBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && LoadButton.IsEnabled) LoadButton_Click(sender, e);
+        }
+
+        private async void LoadButton_Click(object sender, RoutedEventArgs e)
+        {
+            SetBusy(true);
+            _resultText = null;
+            Loader.Progress = 0;
+            PercentText.Text = "";
+            StatusText.Text = "Carico il catalogo…";
+            try
+            {
+                var catalog = await _runner.LoadCatalogAsync(UrlBox.Text, CancellationToken.None);
+                _catalog = catalog;
+                _rows.Clear();
+                foreach (var lot in catalog.Lots)
+                {
+                    _rows.Add(new LotRow
+                    {
+                        Lot = lot.Lot,
+                        Description = lot.Withdrawn ? "Ritirato" : lot.Desc,
+                        Bids = lot.BidCount,
+                        Price = PriceFor(lot, catalog.CurrencySymbol),
+                        Photos = lot.NPhotos,
+                    });
+                }
+                SaleHeading.Text = catalog.Title + " · " + catalog.Lots.Count + " lotti";
+                ActiveBanner.Visibility = catalog.IsActive ? Visibility.Visible : Visibility.Collapsed;
+                StatusText.Text = "Catalogo caricato. Spunta i lotti di cui vuoi le foto, poi premi «Avvia».";
+            }
+            catch (ArgumentException ex)
+            {
+                StatusText.Text = ex.Message;
+            }
+            catch (CatalogGoneException)
+            {
+                StatusText.Text = "Questo catalogo non è più online: Tarisio lo toglie circa un mese dopo l'asta.";
+            }
+            catch (Exception ex)
+            {
+                Log.Write(_baseDir, "Load failed: " + ex);
+                StatusText.Text = "Non riesco a leggere il catalogo. Controlla la connessione a internet e riprova.";
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private static string PriceFor(CatalogLot lot, string symbol)
+        {
+            if (lot.Withdrawn) return "";
+            if (lot.Hammer.HasValue) return WikiFormatter.FormatPrice(symbol, lot.Hammer.Value);
+            if (lot.CurBid.HasValue) return WikiFormatter.FormatPrice(symbol, lot.CurBid.Value);
+            return "non venduto";
+        }
+
+        private void SelectAll_Click(object sender, RoutedEventArgs e)
+        {
+            foreach (var r in _rows) r.Selected = true;
+        }
+
+        private void SelectNone_Click(object sender, RoutedEventArgs e)
+        {
+            foreach (var r in _rows) r.Selected = false;
+        }
+
+        private async void StartButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_catalog == null) return;
+            var ticked = new HashSet<int>(_rows.Where(r => r.Selected).Select(r => r.Lot));
+            _cts = new CancellationTokenSource();
+            _resultText = null;
+            SetBusy(true);
+            Loader.Progress = 0;
+            PercentText.Text = "0%";
+            HintText.Text = "Si va con calma, una richiesta alla volta, per non disturbare il sito. Puoi lasciare il computer acceso e tornare più tardi.";
+
+            var progress = new Progress<RunStatus>(s =>
+            {
+                Loader.Progress = s.Fraction;
+                PercentText.Text = Math.Round(s.Fraction * 100).ToString(CultureInfo.InvariantCulture) + "%";
+                StatusText.Text = s.Message;
+                if (s.ResultText != null)
+                {
+                    _resultText = s.ResultText;
+                    UpdateButtons();
+                }
+            });
+
+            try
+            {
+                var result = await _runner.RunAsync(_catalog, ticked, progress, _cts.Token);
+                _resultText = result.ResultText;
+                string folder = Path.Combine("Risultati", _catalog.SaleId.ToString(CultureInfo.InvariantCulture));
+                string message;
+                if (result.Cancelled)
+                {
+                    message = "Fermato. Il testo raccolto finora è in " + folder + ". " + result.PhotosSaved + " foto salvate.";
+                }
+                else
+                {
+                    Loader.Progress = 1;
+                    PercentText.Text = "100%";
+                    message = "Fatto! Testo salvato in " + folder + ". " + result.PhotosSaved + " foto salvate.";
+                }
+                if (result.Skipped.Count > 0)
+                {
+                    message += "\nNon sono riuscito a scaricare: " + string.Join("; ", result.Skipped.Take(10))
+                               + (result.Skipped.Count > 10 ? " e altri " + (result.Skipped.Count - 10) + "." : ".")
+                               + " Puoi premere di nuovo «Avvia» più tardi: le foto già salvate non vengono riscaricate.";
+                }
+                StatusText.Text = message;
+                HintText.Text = "Premi «Copia testo» e incollalo nel wiki.";
+            }
+            catch (Exception ex)
+            {
+                Log.Write(_baseDir, "Run failed: " + ex);
+                StatusText.Text = "Qualcosa è andato storto. Riprova tra qualche minuto.";
+            }
+            finally
+            {
+                _cts.Dispose();
+                _cts = null;
+                SetBusy(false);
+            }
+        }
+
+        private void CopyButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_resultText == null) return;
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                try
+                {
+                    Clipboard.SetText(_resultText);
+                    StatusText.Text = "Testo copiato: ora puoi incollarlo nel wiki.";
+                    return;
+                }
+                catch (System.Runtime.InteropServices.COMException)
+                {
+                    Thread.Sleep(100); // another program is holding the clipboard
+                }
+            }
+            StatusText.Text = "Non riesco a copiare il testo. Riprova tra un attimo.";
+        }
+
+        private void OpenFolder_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string folder = Path.Combine(_baseDir, "Foto");
+                if (_catalog != null)
+                {
+                    string saleFolder = Path.Combine(folder, _catalog.SaleId.ToString(CultureInfo.InvariantCulture));
+                    if (Directory.Exists(saleFolder)) folder = saleFolder;
+                }
+                Directory.CreateDirectory(folder);
+                Process.Start("explorer.exe", "\"" + folder + "\"");
+            }
+            catch (Exception ex)
+            {
+                Log.Write(_baseDir, "Open folder failed: " + ex);
+                StatusText.Text = "Non riesco ad aprire la cartella delle foto.";
+            }
+        }
+
+        private void StopButton_Click(object sender, RoutedEventArgs e)
+        {
+            _cts?.Cancel();
+            StopButton.IsEnabled = false;
+            StatusText.Text = "Mi fermo…";
+        }
+
+        private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            if (!_busy) return;
+            var answer = MessageBox.Show(this, "Il lavoro è ancora in corso. Vuoi davvero chiudere?", "Aste Tarisio",
+                MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.Yes) e.Cancel = true;
+            else _cts?.Cancel();
         }
     }
 }
