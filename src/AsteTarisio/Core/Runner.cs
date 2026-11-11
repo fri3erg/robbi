@@ -92,17 +92,29 @@ namespace AsteTarisio.Core
             void Report(string message) =>
                 progress?.Report(new RunStatus { Fraction = total == 0 ? 1 : Math.Min(1.0, (double)done / total), Message = message });
 
-            // Stage 1: lot data.
+            // Stage 1: lot data. Each lot's JSON is saved as it arrives so an interrupted run resumes;
+            // a live auction is always fetched fresh because its prices still change.
+            string dataDir = Path.Combine(_baseDir, "Risultati", sale, "dati");
+            Directory.CreateDirectory(dataDir);
             try
             {
                 for (int i = 0; i < lots.Count; i++)
                 {
                     var lot = lots[i];
                     Report("Dati del lotto " + lot.Lot + " (" + (i + 1) + " di " + lots.Count + ")");
+                    string savedPath = Path.Combine(dataDir, "lotto-" + lot.Lot.ToString(CultureInfo.InvariantCulture) + ".json");
+                    LotDetail saved = c.IsActive ? null : TryReadSaved(savedPath);
+                    if (saved != null)
+                    {
+                        details[lot.Lot] = saved;
+                        done++;
+                        continue;
+                    }
                     try
                     {
                         string json = await _http.GetStringAsync("https://tarisio.com/api/lot/" + sale + "/" + lot.Lot, catalogUrl, PaceKind.Lot, ct).ConfigureAwait(false);
                         details[lot.Lot] = LotParser.Parse(json);
+                        WriteAtomic(savedPath, json);
                     }
                     catch (Exception e) when (!(e is OperationCanceledException))
                     {
@@ -167,6 +179,28 @@ namespace AsteTarisio.Core
             Report("Fatto");
             Log.Write(_baseDir, "Run finished for " + sale + ": " + result.PhotosSaved + " photos, " + result.Skipped.Count + " skipped");
             return result;
+        }
+
+        private LotDetail TryReadSaved(string path)
+        {
+            if (!File.Exists(path)) return null;
+            try
+            {
+                return LotParser.Parse(File.ReadAllText(path, Utf8NoBom));
+            }
+            catch (Exception e)
+            {
+                Log.Write(_baseDir, "Saved lot data unreadable, refetching " + path + ": " + e.Message);
+                return null;
+            }
+        }
+
+        private static void WriteAtomic(string path, string text)
+        {
+            string part = path + ".part";
+            File.WriteAllText(part, text, Utf8NoBom);
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(part, path);
         }
 
         private void WriteTextFiles(Catalog c, Dictionary<int, LotDetail> details, RunResult result)

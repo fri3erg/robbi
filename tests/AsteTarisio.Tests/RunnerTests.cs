@@ -131,6 +131,65 @@ namespace AsteTarisio.Tests
             Assert.True(File.Exists(result.ResultPath));
         }
 
+        private int LotRequests() => _handler.Requests.Count(r => r.RequestUri.ToString().Contains("/api/lot/"));
+
+        [Fact]
+        public async Task Run_SavesLotDataAsItArrives()
+        {
+            await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
+            string dati = Path.Combine(_dir, "Risultati", "3240", "dati");
+            Assert.True(File.Exists(Path.Combine(dati, "lotto-1.json")));
+            Assert.True(File.Exists(Path.Combine(dati, "lotto-21.json")));
+            Assert.Empty(Directory.GetFiles(dati, "*.part"));
+        }
+
+        [Fact]
+        public async Task Run_SecondRun_ReusesSavedLotData()
+        {
+            await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
+            int before = LotRequests();
+            var again = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
+            Assert.Equal(before, LotRequests());
+            Assert.Contains("137653\tl137653a.jpg;", again.ResultText);
+        }
+
+        [Fact]
+        public async Task Run_AfterFailure_FetchesOnlyMissingLots()
+        {
+            _missingLots.Add(21);
+            await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
+            _missingLots.Clear();
+            _handler.Requests.Clear();
+
+            var again = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
+
+            Assert.Equal(new[] { "https://tarisio.com/api/lot/3240/21" },
+                _handler.Requests.Select(r => r.RequestUri.ToString()).Where(u => u.Contains("/api/lot/")).ToArray());
+            Assert.Empty(again.Skipped);
+        }
+
+        [Fact]
+        public async Task Run_ActiveAuction_AlwaysRefetches()
+        {
+            var c = ThreeLots();
+            c.IsActive = true;
+            await MakeRunner().RunAsync(c, new HashSet<int>(), null, CancellationToken.None);
+            int before = LotRequests();
+            await MakeRunner().RunAsync(c, new HashSet<int>(), null, CancellationToken.None);
+            Assert.Equal(before * 2, LotRequests());
+        }
+
+        [Fact]
+        public async Task Run_CorruptSavedData_IsRefetched()
+        {
+            string dati = Path.Combine(_dir, "Risultati", "3240", "dati");
+            Directory.CreateDirectory(dati);
+            File.WriteAllText(Path.Combine(dati, "lotto-1.json"), "{broken");
+            var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
+            Assert.Contains(_handler.Requests, r => r.RequestUri.ToString() == "https://tarisio.com/api/lot/3240/1");
+            Assert.Contains("137653\tl137653a.jpg;", result.ResultText);
+        }
+
         [Fact]
         public async Task Load_ParsesCatalog()
         {
