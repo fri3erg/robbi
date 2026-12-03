@@ -35,6 +35,16 @@ namespace AsteTarisio.Core
         public static string ForPhoto(int id, Photo p) =>
             Derivative(id, "photo-" + p.ImgId.ToString(CultureInfo.InvariantCulture), p.Src, new[] { 0, 0, p.Width, p.Height });
 
+        /// <summary>
+        /// <see cref="ForPhoto"/> without "https://images.tarisio.com/", e.g. "129/129534/photo-452731-1920-462d4a8b.jpg";
+        /// null when the photo lacks the data the link needs.
+        /// </summary>
+        public static string PathForPhoto(int id, Photo p)
+        {
+            if (p == null || string.IsNullOrEmpty(p.Src) || p.Width <= 0 || p.Height <= 0) return null;
+            return ForPhoto(id, p).Substring(Host.Length + 1);
+        }
+
         public static string Slug(string part)
         {
             string slug = Regex.Replace((part ?? "").ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');

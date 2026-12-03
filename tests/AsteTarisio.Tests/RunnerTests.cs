@@ -162,7 +162,7 @@ namespace AsteTarisio.Tests
             int before = LotRequests();
             var again = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
             Assert.Equal(before, LotRequests());
-            Assert.Contains("137653\tl137653a.jpg;", again.ResultText);
+            Assert.Contains("137653\t137/137653/photo-442901-1920-d036418b.jpg;", again.ResultText);
         }
 
         [Fact]
@@ -237,7 +237,7 @@ namespace AsteTarisio.Tests
             File.WriteAllText(Path.Combine(dati, "lotto-1.json"), "{broken");
             var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
             Assert.Contains(_handler.Requests, r => r.RequestUri.ToString() == "https://tarisio.com/api/lot/3240/1");
-            Assert.Contains("137653\tl137653a.jpg;", result.ResultText);
+            Assert.Contains("137653\t137/137653/photo-442901-1920-d036418b.jpg;", result.ResultText);
         }
 
         [Fact]
@@ -278,7 +278,7 @@ namespace AsteTarisio.Tests
             c.Lots = c.Lots.Where(l => l.Lot == 1).ToList();
             var result = await MakeRunner().RunAsync(c, new HashSet<int>(), null, CancellationToken.None);
             Assert.StartsWith("T2 November 2026 Berlin\nhttps://tarisio.com/auctions/catalog-t2/3247\n*1 ", result.ResultText);
-            Assert.Contains("129534	129534_1.jpg;<br>", result.ResultText);
+            Assert.Contains("129534\t129/129534/photo-452731-1920-462d4a8b.jpg;<br>", result.ResultText);
             Assert.Empty(result.Skipped);
             var api = _handler.Requests.Single(r => r.RequestUri.ToString() == "https://tarisio.com/api/lot/3247/1");
             Assert.Equal("https://tarisio.com/auctions/catalog-t2/3247", api.Headers.Referrer.ToString());

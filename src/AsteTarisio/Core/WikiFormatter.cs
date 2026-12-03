@@ -104,7 +104,9 @@ namespace AsteTarisio.Core
             if (detail != null && detail.Photos.Count > 0)
             {
                 sb.Append(detail.Id.ToString(Inv)).Append('\t');
-                foreach (var p in detail.Photos) sb.Append(p.Filename).Append(';');
+                // The old photo addresses (tarisio.com/photos/…/file name) are gone: write each photo's
+                // images.tarisio.com path without the domain, or the file name if the link can't be computed.
+                foreach (var p in detail.Photos) sb.Append(ImageUrls.PathForPhoto(detail.Id, p) ?? p.Filename).Append(';');
             }
             sb.Append("<br>");
 

@@ -68,6 +68,7 @@ namespace AsteTarisio.Tests
         private static Bid B(string date, string bidder, double amount) =>
             new Bid { Date = DateTime.Parse(date, System.Globalization.CultureInfo.InvariantCulture), Bidder = bidder, Amount = amount };
 
+        // Photos without size data (no link can be computed) keep their file name.
         [Fact]
         public void FormatLot_SoldWithBids()
         {
@@ -90,6 +91,19 @@ namespace AsteTarisio.Tests
             Assert.Equal(
                 "*12 A 7/8 SIZE CELLO BOW BY [[Victor François Fétique]] (Unsold Lots)\t0\t€8,000\t-\n" +
                 "137283\tl137283tip.jpg;<br>\n", text);
+        }
+
+        [Fact]
+        public void FormatLot_PhotoLine_HasImagePathsWithoutDomain()
+        {
+            var lot = new CatalogLot { Lot = 1, Desc = "Ungarischer Geigenbau", BidCount = 4, Hammer = 80, BuyerPremium = 16 };
+            var detail = new LotDetail
+            {
+                Id = 129534,
+                Photos = { new Photo { Filename = "129534_1.jpg", Src = "/photos/129/129534/129534_1.jpg", ImgId = 452731, Width = 2480, Height = 3439 } },
+            };
+            Assert.Equal("129534\t129/129534/photo-452731-1920-462d4a8b.jpg;<br>",
+                WikiFormatter.FormatLot(lot, detail, "€").Split('\n')[1]);
         }
 
         [Fact]
@@ -135,7 +149,8 @@ namespace AsteTarisio.Tests
             Assert.StartsWith("October 2026 London Fine Instruments & Bows\nhttps://tarisio.com/auctions/catalog/3240\n*1 ", text);
             Assert.DoesNotContain("\r", text);
             Assert.Contains("(Unsold Lots)\t0\t£18,000\t-", text);
-            Assert.Contains("137653\tl137653a.jpg;l137653b.jpg;", text);
+            Assert.Contains("137653\t137/137653/photo-442901-1920-d036418b.jpg;137/137653/photo-", text);
+            Assert.DoesNotContain(ImageUrls.Host, text);
         }
     }
 }
