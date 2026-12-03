@@ -14,6 +14,22 @@ namespace AsteTarisio.Core
         public bool IsT2 { get; set; }
 
         public string Url => CatalogInput.CatalogUrl(SaleId, IsT2);
+
+        /// <summary>The sale's own name, e.g. "October 2026".</summary>
+        public string SaleName { get; set; }
+
+        public string City { get; set; }
+
+        /// <summary>Bidding opens / ends (the sale's local time).</summary>
+        public DateTime? StartDate { get; set; }
+
+        public DateTime? EndDate { get; set; }
+
+        /// <summary>The site's PDF catalogue and its corrections (null when the sale has none).</summary>
+        public string CatalogPdf { get; set; }
+
+        public string AddendaPdf { get; set; }
+
         public List<CatalogLot> Lots { get; set; } = new List<CatalogLot>();
     }
 
@@ -30,6 +46,18 @@ namespace AsteTarisio.Core
         public bool Unsold { get; set; }
         public bool Withdrawn { get; set; }
         public int NPhotos { get; set; }
+
+        /// <summary>The line under the title on the site, e.g. "By Peter Benedek, 1997.".</summary>
+        public string Label { get; set; }
+
+        public double? LowEst { get; set; }
+        public double? HighEst { get; set; }
+
+        /// <summary>The catalog card's photo: derivative part, source path and crop box.</summary>
+        public string ThumbPart { get; set; }
+
+        public string ThumbSrc { get; set; }
+        public int[] ThumbBbox { get; set; }
     }
 
     public class LotDetail

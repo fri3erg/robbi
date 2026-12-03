@@ -36,7 +36,7 @@ namespace AsteTarisio.Core
             foreach (var value in new[] { url, userAgent, referer, bodyPath, headerPath })
                 if (value != null && value.IndexOf('"') >= 0) throw new ArgumentException("Quote character not allowed in curl argument");
 
-            var sb = new StringBuilder("-sS --compressed --max-time 60");
+            var sb = new StringBuilder("-sS --compressed --max-time 300");
             sb.Append(" -A \"").Append(userAgent).Append('"');
             if (!string.IsNullOrEmpty(referer)) sb.Append(" -e \"").Append(referer).Append('"');
             sb.Append(" -o \"").Append(bodyPath).Append('"');

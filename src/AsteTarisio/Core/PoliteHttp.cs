@@ -48,7 +48,7 @@ namespace AsteTarisio.Core
 
         public PoliteHttp(HttpMessageHandler handler, Func<TimeSpan, CancellationToken, Task> delay, Random random, Action<string> status)
         {
-            _client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
+            _client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(300) };
             _delay = delay;
             _random = random;
             _status = status ?? (s => { });

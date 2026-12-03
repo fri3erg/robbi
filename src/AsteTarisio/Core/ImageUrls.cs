@@ -31,18 +31,50 @@ namespace AsteTarisio.Core
                    + "/" + Slug(part) + "-" + width.ToString(CultureInfo.InvariantCulture) + "-" + hash + ".jpg";
         }
 
-        /// <summary>The whole photo at the largest public size.</summary>
-        public static string ForPhoto(int id, Photo p) =>
-            Derivative(id, "photo-" + p.ImgId.ToString(CultureInfo.InvariantCulture), p.Src, new[] { 0, 0, p.Width, p.Height });
+        /// <summary>The site's sizes, smallest first: (width, JPEG quality).</summary>
+        private static readonly (int Width, int Quality)[] Tiers = { (152, 74), (340, 74), (960, 82), (1920, 72) };
 
         /// <summary>
-        /// <see cref="ForPhoto"/> without "https://images.tarisio.com/", e.g. "129/129534/photo-452731-1920-462d4a8b.jpg";
+        /// The largest size the site serves for a picture this wide. The site lists its sizes smallest first and
+        /// drops a size whose width repeats an earlier one, so a photo 960 px wide or narrower is only served at
+        /// the w960 quality (the 1920 link for it returns 403).
+        /// </summary>
+        public static (int Width, int Quality) LargestTier(int bboxWidth)
+        {
+            foreach (var t in Tiers)
+                if (bboxWidth <= t.Width) return t;
+            return Tiers[Tiers.Length - 1];
+        }
+
+        /// <summary>The whole photo at the largest public size.</summary>
+        public static string ForPhoto(int id, Photo p)
+        {
+            var (tier, quality) = LargestTier(p.Width);
+            return Derivative(id, "photo-" + p.ImgId.ToString(CultureInfo.InvariantCulture), p.Src, new[] { 0, 0, p.Width, p.Height }, tier, quality);
+        }
+
+        /// <summary>The folder part of every photo link of an item: "129/129534/".</summary>
+        public static string Folder(int id) =>
+            (id / 1000).ToString(CultureInfo.InvariantCulture) + "/" + id.ToString(CultureInfo.InvariantCulture) + "/";
+
+        /// <summary>
+        /// <see cref="ForPhoto"/> without the host and folder, e.g. "photo-452731-1920-462d4a8b.jpg";
         /// null when the photo lacks the data the link needs.
         /// </summary>
-        public static string PathForPhoto(int id, Photo p)
+        public static string NameForPhoto(int id, Photo p)
         {
             if (p == null || string.IsNullOrEmpty(p.Src) || p.Width <= 0 || p.Height <= 0) return null;
-            return ForPhoto(id, p).Substring(Host.Length + 1);
+            return ForPhoto(id, p).Substring(Host.Length + 1 + Folder(id).Length);
+        }
+
+        /// <summary>The 340 px card picture the catalog page shows for a lot; null without thumbnail data.</summary>
+        public static string Thumbnail(CatalogLot lot)
+        {
+            if (lot == null || string.IsNullOrEmpty(lot.ThumbSrc) || lot.ThumbBbox == null) return null;
+            int width = lot.ThumbBbox[2] - lot.ThumbBbox[0];
+            if (width <= 0) return null;
+            var (tier, quality) = LargestTier(Math.Min(width, 340));
+            return Derivative(lot.Id, lot.ThumbPart, lot.ThumbSrc, lot.ThumbBbox, tier, quality);
         }
 
         public static string Slug(string part)

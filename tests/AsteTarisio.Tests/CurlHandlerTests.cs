@@ -13,7 +13,7 @@ namespace AsteTarisio.Tests
                 "https://tarisio.com/api/lot/3240/3", "Mozilla/5.0 (X)", "https://tarisio.com/auctions/catalog/3240",
                 @"C:\t\body", @"C:\t\head");
             Assert.Equal(
-                "-sS --compressed --max-time 60 -A \"Mozilla/5.0 (X)\" -e \"https://tarisio.com/auctions/catalog/3240\" " +
+                "-sS --compressed --max-time 300 -A \"Mozilla/5.0 (X)\" -e \"https://tarisio.com/auctions/catalog/3240\" " +
                 "-o \"C:\\t\\body\" -D \"C:\\t\\head\" -w \"%{http_code}\" \"https://tarisio.com/api/lot/3240/3\"",
                 args);
         }

@@ -43,11 +43,25 @@ namespace AsteTarisio.Core
                 CurrencySymbol = Rsc(sale.Str("currencySymbol")) ?? SymbolFor(lots.FirstOrDefault().Str("currency")),
                 IsActive = sale.Str("state") == "active",
                 IsT2 = sale.Str("type") == "t2",
+                SaleName = NonEmpty(Rsc(sale.Str("name"))),
+                City = NonEmpty(Rsc(sale.Str("city"))),
+                StartDate = SaleDate(sale.Str("startDate")),
+                EndDate = SaleDate(sale.Str("endDate")),
+                CatalogPdf = NonEmpty(Rsc(sale.Str("catalogPdf"))),
+                AddendaPdf = NonEmpty(Rsc(sale.Str("addendaPdf"))),
             };
             foreach (var l in lots)
             {
+                bool hideEst = l.Bool("hideEst");
+                var thumb = l.Obj("thumbs").Obj("main");
                 catalog.Lots.Add(new CatalogLot
                 {
+                    Label = NonEmpty(Rsc(l.Str("label"))),
+                    LowEst = hideEst ? null : l.Dbl("lowEst"),
+                    HighEst = hideEst ? null : l.Dbl("highEst"),
+                    ThumbPart = NonEmpty(Rsc(thumb.Str("part"))),
+                    ThumbSrc = NonEmpty(Rsc(thumb.Str("full"))),
+                    ThumbBbox = Bbox(thumb.Str("bbox")),
                     Lot = l.Int("lot") ?? 0,
                     Id = l.Int("id") ?? 0,
                     Desc = Rsc(l.Str("desc")) ?? "",
@@ -86,6 +100,26 @@ namespace AsteTarisio.Core
         {
             if (value == null || !value.StartsWith("$", StringComparison.Ordinal)) return value;
             return value.StartsWith("$$", StringComparison.Ordinal) ? value.Substring(1) : null;
+        }
+
+        private static string NonEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+        /// <summary>"2026-10-15 11:00:00" → that date; null when missing or malformed.</summary>
+        private static DateTime? SaleDate(string s) =>
+            DateTime.TryParseExact(s, "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out DateTime d) ? d : (DateTime?)null;
+
+        /// <summary>"0,0,2480,3439" → {0,0,2480,3439}; null unless four integers.</summary>
+        private static int[] Bbox(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return null;
+            var parts = s.Split(',');
+            if (parts.Length != 4) return null;
+            var result = new int[4];
+            for (int i = 0; i < 4; i++)
+                if (!int.TryParse(parts[i].Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out result[i]))
+                    return null;
+            return result;
         }
 
         private static string SymbolFor(string currency)

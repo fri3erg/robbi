@@ -102,8 +102,25 @@ namespace AsteTarisio.Tests
                 Id = 129534,
                 Photos = { new Photo { Filename = "129534_1.jpg", Src = "/photos/129/129534/129534_1.jpg", ImgId = 452731, Width = 2480, Height = 3439 } },
             };
-            Assert.Equal("129534\t129/129534/photo-452731-1920-462d4a8b.jpg;<br>",
+            Assert.Equal("129534\t129/129534/ photo-452731-1920-462d4a8b.jpg;<br>",
                 WikiFormatter.FormatLot(lot, detail, "€").Split('\n')[1]);
+        }
+
+        [Fact]
+        public void FormatLot_PhotoLine_FolderOnceThenNames()
+        {
+            var lot = new CatalogLot { Lot = 4, Desc = "The late Cremonese violin makers", BidCount = 5, Hammer = 160, BuyerPremium = 29 };
+            var detail = new LotDetail
+            {
+                Id = 131890,
+                Photos =
+                {
+                    new Photo { Filename = "131890_1.jpg", Src = "/photos/131/131890/131890_1.jpg", ImgId = 452730, Width = 2000, Height = 2000 },
+                    new Photo { Filename = "131890_2.jpg", Src = "/photos/131/131890/131890_2.jpg", ImgId = 452729, Width = 2000, Height = 2000 },
+                },
+            };
+            string line = WikiFormatter.FormatLot(lot, detail, "€").Split('\n')[1];
+            Assert.Matches(@"^131890\t131/131890/ photo-452730-1920-[0-9a-f]{8}\.jpg;photo-452729-1920-[0-9a-f]{8}\.jpg;<br>$", line);
         }
 
         [Fact]
@@ -136,6 +153,72 @@ namespace AsteTarisio.Tests
         }
 
         [Fact]
+        public void FormatHeader_MainSale()
+        {
+            var catalog = CatalogParser.Parse(TestFiles.Read("catalog-3240.html"));
+            Assert.Equal(
+                "=====e2026OctLondon=====\n" +
+                "https://tarisio.com/auctions/catalog/3240\n" +
+                "\n" +
+                "London 2026 (OCT 15 - OCT 27): \"October 2026 London Fine Instruments & Bows\".  [[Tarisio/Tarisio/2026/OctLon|Lots 1 to 124]].\n" +
+                "Retrieved PDFs: [[Image:tarisio_october_2026_london.pdf]] [[Image:tarisio_october_2026_london_corrections.pdf]] <BR>\n" +
+                "Sale 3240 - October 15 - October 27: https://images.tarisio.com/catalogs/tarisio_october_2026_london.pdf https://images.tarisio.com/catalogs/tarisio_october_2026_london_corrections.pdf\n" +
+                "\n" +
+                "{{L|RL|pdf}}\n" +
+                "\n" +
+                "[[Image:tarisio_october_2026_london_all.jpg|||38px|]] [[Media:tarisio_october_2026_london_all.pdf]]\n" +
+                "\n" +
+                "October 2026 London Fine Instruments & Bows\n" +
+                "https://tarisio.com/auctions/catalog/3240\n",
+                WikiFormatter.FormatHeader(catalog));
+        }
+
+        [Fact]
+        public void FormatHeader_T2Sale_NoCorrections()
+        {
+            var catalog = CatalogParser.Parse(TestFiles.Read("catalog-3247-t2.html"));
+            Assert.Equal(
+                "=====e2026NovBerlinT2=====\n" +
+                "https://tarisio.com/auctions/catalog-t2/3247\n" +
+                "\n" +
+                "Berlin 2026 (NOV 17 - NOV 27): \"T2 November 2026 Berlin\".  [[Tarisio/T2/2026/NovBer|Lots 1 to 146]].\n" +
+                "Retrieved PDFs: [[Image:november_2026_t2_berlin.pdf]] <BR>\n" +
+                "Sale 3247 - November 17 - November 27: https://images.tarisio.com/catalogs/november_2026_t2_berlin.pdf\n" +
+                "\n" +
+                "{{L|RL|pdf}}\n" +
+                "\n" +
+                "[[Image:november_2026_t2_berlin_all.jpg|||38px|]] [[Media:november_2026_t2_berlin_all.pdf]]\n" +
+                "\n" +
+                "T2 November 2026 Berlin\n" +
+                "https://tarisio.com/auctions/catalog-t2/3247\n",
+                WikiFormatter.FormatHeader(catalog));
+        }
+
+        [Fact]
+        public void FormatHeader_CityWithSpace_DatesAcrossMonths()
+        {
+            var c = new Catalog
+            {
+                SaleId = 3300, Title = "May 2027 New York Fine Instruments & Bows", SaleName = "May 2027", City = "New York",
+                StartDate = new DateTime(2027, 4, 28, 11, 0, 0), EndDate = new DateTime(2027, 5, 8, 23, 59, 0),
+                Lots = { new CatalogLot { Lot = 1 }, new CatalogLot { Lot = 166 } },
+            };
+            string header = WikiFormatter.FormatHeader(c);
+            Assert.StartsWith("=====e2027MayNewYork=====\n", header);
+            Assert.Contains("New York 2027 (APR 28 - MAY 8): \"May 2027 New York Fine Instruments & Bows\".  [[Tarisio/Tarisio/2027/MayNew|Lots 1 to 166]].\n", header);
+            Assert.Contains("Retrieved PDFs: <BR>\nSale 3300 - April 28 - May 8:\n", header);
+            Assert.Contains("[[Image:tarisio_may_2027_new_york_all.jpg|||38px|]] [[Media:tarisio_may_2027_new_york_all.pdf]]\n", header);
+        }
+
+        [Fact]
+        public void FormatFooter_T2()
+        {
+            Assert.Equal(
+                "[[Category:Ref]]\n[[Category:Auction_catalogues]]\n[[Category:Ref about Internet Auctions]]\n[[Category:T2_catalogues]]\n",
+                WikiFormatter.FormatFooter(new Catalog { IsT2 = true }));
+        }
+
+        [Fact]
         public void FormatResult_3240_Smoke()
         {
             var catalog = CatalogParser.Parse(TestFiles.Read("catalog-3240.html"));
@@ -146,11 +229,15 @@ namespace AsteTarisio.Tests
                 [21] = LotParser.Parse(TestFiles.Read("lot-3240-21.json")),
             };
             string text = WikiFormatter.FormatResult(catalog, details);
-            Assert.StartsWith("October 2026 London Fine Instruments & Bows\nhttps://tarisio.com/auctions/catalog/3240\n*1 ", text);
+            Assert.StartsWith("=====e2026OctLondon=====\n", text);
+            Assert.Contains("\nOctober 2026 London Fine Instruments & Bows\nhttps://tarisio.com/auctions/catalog/3240\n*1 ", text);
+            Assert.EndsWith(
+                "[[Category:Ref]]\n[[Category:Auction_catalogues]]\n[[Category:Ref about Internet Auctions]]\n[[Category:Tarisio_catalogues]]\n",
+                text);
             Assert.DoesNotContain("\r", text);
             Assert.Contains("(Unsold Lots)\t0\t£18,000\t-", text);
-            Assert.Contains("137653\t137/137653/photo-442901-1920-d036418b.jpg;137/137653/photo-", text);
-            Assert.DoesNotContain(ImageUrls.Host, text);
+            Assert.Contains("137653\t137/137653/ photo-442901-1920-d036418b.jpg;photo-", text);
+            Assert.DoesNotContain(ImageUrls.Host + "/1", text);
         }
     }
 }

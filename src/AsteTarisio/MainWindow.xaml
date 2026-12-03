@@ -74,13 +74,18 @@
         </DataGrid>
 
         <!-- Actions -->
-        <WrapPanel Grid.Row="5" Margin="0,12,0,12">
+        <StackPanel Grid.Row="5" Margin="0,12,0,12">
+        <WrapPanel>
             <Button x:Name="StartButton" Content="Avvia" Style="{StaticResource PrimaryButton}" MinWidth="120" Click="StartButton_Click" />
+            <Button x:Name="PhotoFolderButton" Content="Cartella foto…" Style="{StaticResource SecondaryButton}" Click="PhotoFolder_Click" />
             <Button x:Name="CopyButton" Content="Copia testo" Style="{StaticResource SecondaryButton}" IsEnabled="False" Click="CopyButton_Click" />
             <Button x:Name="SaveTextButton" Content="Salva testo…" Style="{StaticResource SecondaryButton}" IsEnabled="False" Click="SaveTextButton_Click" />
+            <Button x:Name="SaveXmlButton" Content="Salva XML…" Style="{StaticResource SecondaryButton}" IsEnabled="False" Click="SaveXmlButton_Click" />
             <Button x:Name="OpenFolderButton" Content="Apri cartella foto" Style="{StaticResource SecondaryButton}" Click="OpenFolder_Click" />
             <Button x:Name="StopButton" Content="Ferma" Style="{StaticResource SecondaryButton}" IsEnabled="False" Click="StopButton_Click" />
         </WrapPanel>
+        <TextBlock x:Name="PhotoFolderText" FontStyle="Italic" Opacity="0.75" Margin="2,6,0,0" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
 
         <!-- Progress: f-hole loader, percentage, status -->
         <Border Grid.Row="6" Background="#0DFFFFFF" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"

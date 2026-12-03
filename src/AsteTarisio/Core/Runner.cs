@@ -42,12 +42,19 @@ namespace AsteTarisio.Core
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
         private readonly PoliteHttp _http;
         private readonly string _baseDir;
+        private readonly IDocumentTools _docs;
 
-        public Runner(PoliteHttp http, string baseDir)
+        /// <param name="docs">Makes the cover picture, the printed page and the joined PDF; null skips them.</param>
+        public Runner(PoliteHttp http, string baseDir, IDocumentTools docs = null)
         {
             _http = http;
             _baseDir = baseDir;
+            _docs = docs;
+            PhotoRoot = Path.Combine(baseDir, "Foto");
         }
+
+        /// <summary>Where each sale's folder (photos and PDFs) goes.</summary>
+        public string PhotoRoot { get; set; }
 
         public async Task<Catalog> LoadCatalogAsync(string input, CancellationToken ct)
         {
@@ -156,12 +163,23 @@ namespace AsteTarisio.Core
                 ResultText = result.ResultText,
             });
 
-            // Stage 2: photos of the ticked lots.
+            // Stage 2: the sale's documents (catalogue PDFs, cover picture, joined PDF).
+            try
+            {
+                await MakeDocumentsAsync(c, catalogUrl, result, Report, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                result.Cancelled = true;
+                return result;
+            }
+
+            // Stage 3: photos of the ticked lots.
             refusedInARow = 0;
             var targets = new List<(int Lot, PhotoTarget Target)>();
             foreach (var lot in ticked)
                 if (details.TryGetValue(lot.Lot, out LotDetail d))
-                    targets.AddRange(PhotoTargets.For(_baseDir, c.SaleId, lot.Lot, d).Select(t => (lot.Lot, t)));
+                    targets.AddRange(PhotoTargets.For(PhotoRoot, c.SaleId, lot.Lot, d).Select(t => (lot.Lot, t)));
             total = lots.Count + targets.Count;
 
             try
@@ -212,6 +230,105 @@ namespace AsteTarisio.Core
         private const int MaxRefusedInARow = 3;
 
         private static bool IsJpeg(byte[] b) => b != null && b.Length > 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;
+
+        private static bool IsPdf(byte[] b) => b != null && b.Length > 4 && b[0] == '%' && b[1] == 'P' && b[2] == 'D' && b[3] == 'F';
+
+        /// <summary>
+        /// Saves the site's catalogue and corrections PDFs in the sale folder, a picture of the catalogue's first page,
+        /// and "…_all.pdf": catalogue + corrections + a printed page of every lot. Finished files are kept on later
+        /// runs, except the printed page and joined PDF of a live sale, whose prices still change.
+        /// Problems are reported in <see cref="RunResult.Skipped"/> and never stop the run.
+        /// </summary>
+        private async Task MakeDocumentsAsync(Catalog c, string catalogUrl, RunResult result, Action<string> report, CancellationToken ct)
+        {
+            string saleDir = PhotoTargets.SaleFolder(PhotoRoot, c.SaleId);
+            var names = CatalogDocs.Names(c);
+            string catalogPath = names.CatalogPdf == null ? null : Path.Combine(saleDir, names.CatalogPdf);
+            string addendaPath = names.AddendaPdf == null ? null : Path.Combine(saleDir, names.AddendaPdf);
+
+            foreach (var (url, path, what) in new[] { (c.CatalogPdf, catalogPath, "PDF del catalogo"), (c.AddendaPdf, addendaPath, "PDF delle correzioni") })
+            {
+                if (url == null || path == null || File.Exists(path)) continue;
+                report("Scarico il " + what);
+                try
+                {
+                    byte[] bytes = await _http.GetBytesAsync(url, catalogUrl, PaceKind.Photo, ct).ConfigureAwait(false);
+                    if (!IsPdf(bytes)) throw new InvalidDataException("Not a PDF (" + bytes.Length + " bytes)");
+                    Directory.CreateDirectory(saleDir);
+                    WriteBytesAtomic(path, bytes);
+                }
+                catch (Exception e) when (!(e is OperationCanceledException))
+                {
+                    result.Skipped.Add(what + " non scaricato");
+                    Log.Write(_baseDir, "PDF " + url + " failed: " + e);
+                }
+            }
+
+            if (_docs == null || catalogPath == null || !File.Exists(catalogPath)) return;
+
+            string coverPath = Path.Combine(saleDir, names.CoverJpg);
+            if (!File.Exists(coverPath))
+            {
+                report("Preparo l'immagine della copertina");
+                try
+                {
+                    await _docs.RenderCoverAsync(catalogPath, coverPath, ct).ConfigureAwait(false);
+                }
+                catch (Exception e) when (!(e is OperationCanceledException))
+                {
+                    result.Skipped.Add("Immagine della copertina non creata");
+                    Log.Write(_baseDir, "Cover failed: " + e);
+                }
+            }
+
+            string allPath = Path.Combine(saleDir, names.AllPdf);
+            if (File.Exists(allPath) && !c.IsActive) return;
+
+            var parts = new List<string> { catalogPath };
+            if (addendaPath != null && File.Exists(addendaPath)) parts.Add(addendaPath);
+
+            string dataDir = Path.Combine(_baseDir, "Risultati", c.SaleId.ToString(CultureInfo.InvariantCulture));
+            Directory.CreateDirectory(dataDir);
+            string htmlPath = Path.Combine(dataDir, "pagina-catalogo.html");
+            string pagePdf = Path.Combine(dataDir, "pagina-catalogo.pdf");
+            report("Stampo la pagina con tutti i lotti");
+            try
+            {
+                File.WriteAllText(htmlPath, PrintPage.Build(c), Utf8NoBom);
+                if (File.Exists(pagePdf)) File.Delete(pagePdf);
+                await _docs.PrintToPdfAsync(htmlPath, pagePdf, ct).ConfigureAwait(false);
+                if (File.Exists(pagePdf)) parts.Add(pagePdf);
+            }
+            catch (BrowserMissingException)
+            {
+                result.Skipped.Add("Pagina dei lotti non stampata nel PDF unito: serve Edge o Chrome");
+                Log.Write(_baseDir, "No browser for the printed page");
+            }
+            catch (Exception e) when (!(e is OperationCanceledException))
+            {
+                result.Skipped.Add("Pagina dei lotti non stampata nel PDF unito");
+                Log.Write(_baseDir, "Printed page failed: " + e);
+            }
+
+            report("Unisco i PDF");
+            try
+            {
+                _docs.MergePdfs(parts, allPath);
+            }
+            catch (Exception e)
+            {
+                result.Skipped.Add("PDF unito (" + names.AllPdf + ") non creato");
+                Log.Write(_baseDir, "Merge failed: " + e);
+            }
+        }
+
+        private static void WriteBytesAtomic(string path, byte[] bytes)
+        {
+            string part = path + ".part";
+            File.WriteAllBytes(part, bytes);
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(part, path);
+        }
 
         private LotDetail TryReadSaved(string path)
         {

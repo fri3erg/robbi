@@ -103,10 +103,13 @@ namespace AsteTarisio.Core
 
             if (detail != null && detail.Photos.Count > 0)
             {
+                // The old photo addresses (tarisio.com/photos/…/file name) are gone. The line now holds the
+                // images.tarisio.com folder once, then each photo's name: "131890\t131/131890/ photo-…jpg;photo-…jpg;".
+                // A photo whose link can't be computed keeps its file name; with no link at all the folder is left out.
                 sb.Append(detail.Id.ToString(Inv)).Append('\t');
-                // The old photo addresses (tarisio.com/photos/…/file name) are gone: write each photo's
-                // images.tarisio.com path without the domain, or the file name if the link can't be computed.
-                foreach (var p in detail.Photos) sb.Append(ImageUrls.PathForPhoto(detail.Id, p) ?? p.Filename).Append(';');
+                var names = detail.Photos.Select(p => ImageUrls.NameForPhoto(detail.Id, p)).ToList();
+                if (names.Any(n => n != null)) sb.Append(ImageUrls.Folder(detail.Id)).Append(' ');
+                for (int i = 0; i < names.Count; i++) sb.Append(names[i] ?? detail.Photos[i].Filename).Append(';');
             }
             sb.Append("<br>");
 
@@ -138,13 +141,62 @@ namespace AsteTarisio.Core
         public static string FormatResult(Catalog catalog, IDictionary<int, LotDetail> details)
         {
             var sb = new StringBuilder();
-            sb.Append(catalog.Title).Append('\n').Append(catalog.Url).Append('\n');
+            sb.Append(FormatHeader(catalog));
             foreach (var lot in catalog.Lots.OrderBy(l => l.Lot))
             {
                 details.TryGetValue(lot.Lot, out LotDetail detail);
                 sb.Append(FormatLot(lot, detail, catalog.CurrencySymbol));
             }
+            sb.Append(FormatFooter(catalog));
             return sb.ToString();
         }
+
+        /// <summary>
+        /// The block Rob used to write by hand above the lots: section heading, sale summary with the link to the
+        /// lots page, the site's PDFs, the {{L|RL|pdf}} marker, the cover picture and joined PDF, then title and link.
+        /// </summary>
+        public static string FormatHeader(Catalog c)
+        {
+            var key = SaleKey.For(c);
+            var names = CatalogDocs.Names(c);
+            var sb = new StringBuilder();
+            sb.Append("=====e").Append(key.Year).Append(key.Month).Append(key.CityJoined).Append(c.IsT2 ? "T2" : "").Append("=====\n");
+            sb.Append(c.Url).Append("\n\n");
+
+            sb.Append(c.City ?? "").Append(' ').Append(key.Year);
+            if (c.StartDate.HasValue && c.EndDate.HasValue)
+                sb.Append(" (").Append(ShortDate(c.StartDate.Value)).Append(" - ").Append(ShortDate(c.EndDate.Value)).Append(')');
+            sb.Append(": \"").Append(c.Title).Append("\".  [[").Append(key.WikiPage).Append("|Lots ");
+            if (c.Lots.Count > 0) sb.Append(c.Lots.Min(l => l.Lot).ToString(Inv)).Append(" to ").Append(c.Lots.Max(l => l.Lot).ToString(Inv));
+            sb.Append("]].\n");
+
+            sb.Append("Retrieved PDFs:");
+            foreach (var pdf in new[] { names.CatalogPdf, names.AddendaPdf }.Where(n => n != null))
+                sb.Append(" [[Image:").Append(pdf).Append("]]");
+            sb.Append(" <BR>\n");
+
+            sb.Append("Sale ").Append(c.SaleId.ToString(Inv));
+            if (c.StartDate.HasValue && c.EndDate.HasValue)
+                sb.Append(" - ").Append(LongDate(c.StartDate.Value)).Append(" - ").Append(LongDate(c.EndDate.Value));
+            sb.Append(':');
+            foreach (var url in new[] { c.CatalogPdf, c.AddendaPdf }.Where(u => u != null))
+                sb.Append(' ').Append(url);
+            sb.Append("\n\n");
+
+            sb.Append("{{L|RL|pdf}}\n\n");
+            sb.Append("[[Image:").Append(names.CoverJpg).Append("|||38px|]] [[Media:").Append(names.AllPdf).Append("]]\n\n");
+            sb.Append(c.Title).Append('\n').Append(c.Url).Append('\n');
+            return sb.ToString();
+        }
+
+        /// <summary>The fixed categories at the end of the page, plus the Tarisio or T2 catalogue one.</summary>
+        public static string FormatFooter(Catalog c) =>
+            string.Concat(SaleKey.Categories(c).Select(cat => "[[Category:" + cat + "]]\n"));
+
+        /// <summary>"APR 28".</summary>
+        private static string ShortDate(DateTime d) => d.ToString("MMM d", Inv).ToUpperInvariant();
+
+        /// <summary>"April 28".</summary>
+        private static string LongDate(DateTime d) => d.ToString("MMMM d", Inv);
     }
 }

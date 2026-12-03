@@ -18,6 +18,7 @@ namespace AsteTarisio
         private readonly string _baseDir = AppDomain.CurrentDomain.BaseDirectory;
         private readonly ObservableCollection<LotRow> _rows = new ObservableCollection<LotRow>();
         private readonly Runner _runner;
+        private readonly AppSettings _settings;
         private Catalog _catalog;
         private CancellationTokenSource _cts;
         private string _resultText;
@@ -28,9 +29,44 @@ namespace AsteTarisio
             InitializeComponent();
             LotGrid.ItemsSource = _rows;
             var http = PoliteHttp.CreateDefault(status => Dispatcher.BeginInvoke(new Action(() => StatusText.Text = status)));
-            _runner = new Runner(http, _baseDir);
+            var docs = new DocumentTools(Path.Combine(_baseDir, "Risultati", "browser"));
+            _runner = new Runner(http, _baseDir, docs);
+            _settings = AppSettings.Load(_baseDir);
+            _runner.PhotoRoot = _settings.PhotoFolder;
+            ShowPhotoFolder();
             UpdateButtons();
             UrlBox.Focus();
+        }
+
+        private void ShowPhotoFolder()
+        {
+            PhotoFolderText.Text = "Foto e PDF del catalogo vanno in: " + _runner.PhotoRoot;
+            PhotoFolderText.ToolTip = _runner.PhotoRoot;
+        }
+
+        private void PhotoFolder_Click(object sender, RoutedEventArgs e)
+        {
+            using (var dialog = new System.Windows.Forms.FolderBrowserDialog
+            {
+                Description = "Scegli la cartella dove salvare le foto e i PDF del catalogo",
+                SelectedPath = Directory.Exists(_runner.PhotoRoot) ? _runner.PhotoRoot : _baseDir,
+                ShowNewFolderButton = true,
+            })
+            {
+                if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrWhiteSpace(dialog.SelectedPath)) return;
+                _runner.PhotoRoot = dialog.SelectedPath;
+                _settings.PhotoFolder = dialog.SelectedPath;
+                try
+                {
+                    _settings.Save();
+                }
+                catch (Exception ex)
+                {
+                    Log.Write(_baseDir, "Settings not saved: " + ex);
+                }
+                ShowPhotoFolder();
+                StatusText.Text = "D'ora in poi foto e PDF vanno in " + dialog.SelectedPath + ".";
+            }
         }
 
         private void UpdateButtons()
@@ -42,8 +78,10 @@ namespace AsteTarisio
             SelectNoneButton.IsEnabled = !_busy && _catalog != null;
             LotGrid.IsEnabled = !_busy;
             StopButton.IsEnabled = _busy && _cts != null;
+            PhotoFolderButton.IsEnabled = !_busy;
             CopyButton.IsEnabled = _resultText != null;
             SaveTextButton.IsEnabled = _resultText != null;
+            SaveXmlButton.IsEnabled = _resultText != null && _catalog != null;
         }
 
         private void SetBusy(bool busy)
@@ -196,46 +234,84 @@ namespace AsteTarisio
             }
         }
 
+        /// <summary>
+        /// Windows often reports a clipboard error even though the text did arrive (another program, such as the
+        /// clipboard history or a cloud sync tool, is reading it at that moment). So: try a few times, and after an
+        /// error check whether the clipboard already holds the text before saying it failed.
+        /// </summary>
         private void CopyButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_resultText == null) return;
-            for (int attempt = 0; attempt < 5; attempt++)
+            string text = _resultText;
+            if (text == null) return;
+            Exception last = null;
+            for (int attempt = 0; attempt < 10; attempt++)
             {
                 try
                 {
-                    Clipboard.SetText(_resultText);
+                    Clipboard.SetDataObject(text, true);
                     StatusText.Text = "Testo copiato: ora puoi incollarlo nel wiki.";
                     return;
                 }
-                catch (System.Runtime.InteropServices.COMException)
+                catch (Exception ex)
                 {
-                    Thread.Sleep(100); // another program is holding the clipboard
+                    last = ex;
+                    if (ClipboardHolds(text))
+                    {
+                        StatusText.Text = "Testo copiato: ora puoi incollarlo nel wiki.";
+                        return;
+                    }
+                    Thread.Sleep(150);
                 }
             }
-            StatusText.Text = "Non riesco a copiare il testo. Riprova tra un attimo.";
+            Log.Write(_baseDir, "Copy failed: " + last);
+            StatusText.Text = "Non riesco a copiare il testo: un altro programma tiene occupati gli appunti. Usa «Salva testo…» oppure riprova tra un attimo.";
+        }
+
+        private static bool ClipboardHolds(string text)
+        {
+            try
+            {
+                return Clipboard.ContainsText() && Clipboard.GetText() == text;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private void SaveTextButton_Click(object sender, RoutedEventArgs e)
         {
             if (_resultText == null || _catalog == null) return;
+            SaveAs("Salva il testo per il wiki", ".txt", "File di testo (*.txt)|*.txt", _resultText, "Testo");
+        }
+
+        private void SaveXmlButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_resultText == null || _catalog == null) return;
+            SaveAs("Salva l'XML da importare nel wiki", ".xml", "File XML (*.xml)|*.xml",
+                WikiXml.Build(_catalog, _resultText, DateTime.Now), "XML");
+        }
+
+        private void SaveAs(string title, string extension, string filter, string content, string what)
+        {
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "Salva il testo per il wiki",
-                FileName = ResultFiles.SuggestedName(_catalog),
-                DefaultExt = ".txt",
-                Filter = "File di testo (*.txt)|*.txt",
+                Title = title,
+                FileName = ResultFiles.SuggestedName(_catalog, extension),
+                DefaultExt = extension,
+                Filter = filter,
                 InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
                 OverwritePrompt = true,
             };
             if (dialog.ShowDialog(this) != true) return;
             try
             {
-                File.WriteAllText(dialog.FileName, _resultText, new System.Text.UTF8Encoding(false));
-                StatusText.Text = "Testo salvato in " + dialog.FileName;
+                File.WriteAllText(dialog.FileName, content, new System.Text.UTF8Encoding(false));
+                StatusText.Text = what + " salvato in " + dialog.FileName;
             }
             catch (Exception ex)
             {
-                Log.Write(_baseDir, "Save text failed: " + ex);
+                Log.Write(_baseDir, "Save " + what + " failed: " + ex);
                 StatusText.Text = "Non riesco a salvare il file. Prova un'altra cartella.";
             }
         }
@@ -244,7 +320,7 @@ namespace AsteTarisio
         {
             try
             {
-                string folder = Path.Combine(_baseDir, "Foto");
+                string folder = _runner.PhotoRoot;
                 if (_catalog != null)
                 {
                     string saleFolder = Path.Combine(folder, _catalog.SaleId.ToString(CultureInfo.InvariantCulture));

@@ -18,5 +18,13 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="System.Net.Http" />
+    <!-- FolderBrowserDialog for «Cartella foto…» -->
+    <Reference Include="System.Windows.Forms" />
+    <!-- Windows' built-in PDF renderer (Windows.Data.Pdf) for the catalogue cover picture; reference only. -->
+    <PackageReference Include="Microsoft.Windows.SDK.Contracts" Version="10.0.19041.1" PrivateAssets="all" />
+    <!-- Joins the PDFs (MIT). Not copied next to the exe: it is embedded and loaded by App.ResolveEmbedded,
+         so the program stays a single file. -->
+    <PackageReference Include="PdfSharp" Version="1.50.5147" GeneratePathProperty="true" ExcludeAssets="runtime" PrivateAssets="all" />
+    <EmbeddedResource Include="$(PkgPdfSharp)\lib\net20\PdfSharp.dll" LogicalName="Embedded.PdfSharp.dll" Visible="false" />
   </ItemGroup>
 </Project>

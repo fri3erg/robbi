@@ -11,12 +11,48 @@ using Xunit;
 
 namespace AsteTarisio.Tests
 {
+    /// <summary>Stands in for the browser, the Windows PDF renderer and PdfSharp; writes small marker files.</summary>
+    public class FakeDocs : IDocumentTools
+    {
+        public bool NoBrowser;
+        public string CoverFrom, CoverTo, PrintedHtml, PrintedPdf, MergedInto;
+        public List<string> MergedParts;
+
+        public void Reset() => CoverFrom = CoverTo = PrintedHtml = PrintedPdf = MergedInto = null;
+
+        public Task RenderCoverAsync(string pdfPath, string jpgPath, CancellationToken ct)
+        {
+            CoverFrom = pdfPath;
+            CoverTo = jpgPath;
+            File.WriteAllBytes(jpgPath, new byte[] { 0xFF, 0xD8, 0xFF });
+            return Task.CompletedTask;
+        }
+
+        public Task PrintToPdfAsync(string htmlPath, string pdfPath, CancellationToken ct)
+        {
+            if (NoBrowser) throw new BrowserMissingException();
+            PrintedHtml = htmlPath;
+            PrintedPdf = pdfPath;
+            File.WriteAllText(pdfPath, "%PDF page");
+            return Task.CompletedTask;
+        }
+
+        public void MergePdfs(IList<string> parts, string outputPath)
+        {
+            MergedParts = parts.ToList();
+            MergedInto = outputPath;
+            File.WriteAllText(outputPath, "%PDF all");
+        }
+    }
+
     public class RunnerTests : IDisposable
     {
         private readonly string _dir = Path.Combine(Path.GetTempPath(), "AsteTarisioTests-" + Guid.NewGuid().ToString("N"));
         private readonly HashSet<int> _missingLots = new HashSet<int>();
         private bool _imagesAreHtml;
         private bool _siteBlocked;
+        private bool _pdfsMissing;
+        private readonly FakeDocs _docs = new FakeDocs();
         private readonly FakeHandler _handler;
 
         public RunnerTests()
@@ -47,6 +83,12 @@ namespace AsteTarisio.Tests
                 if (_missingLots.Contains(lot)) return new HttpResponseMessage(HttpStatusCode.NotFound);
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(TestFiles.Read("lot-3240-" + lot + ".json")) };
             }
+            if (url.StartsWith(ImageUrls.Host + "/catalogs/"))
+            {
+                if (_imagesAreHtml || _pdfsMissing)
+                    return new HttpResponseMessage(_pdfsMissing ? HttpStatusCode.Forbidden : HttpStatusCode.OK) { Content = new StringContent("<html>Just a moment...</html>") };
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(System.Text.Encoding.ASCII.GetBytes("%PDF-1.7 " + url)) };
+            }
             if (url.StartsWith(ImageUrls.Host))
             {
                 if (_imagesAreHtml)
@@ -57,7 +99,7 @@ namespace AsteTarisio.Tests
         }
 
         private Runner MakeRunner() =>
-            new Runner(new PoliteHttp(_handler, (t, ct) => Task.CompletedTask, new Random(1), s => { }), _dir);
+            new Runner(new PoliteHttp(_handler, (t, ct) => Task.CompletedTask, new Random(1), s => { }), _dir, _docs);
 
         private static Catalog ThreeLots()
         {
@@ -75,11 +117,11 @@ namespace AsteTarisio.Tests
             string path = Path.Combine(_dir, "Risultati", "3240", "result.txt");
             Assert.Equal(path, result.ResultPath);
             byte[] bytes = File.ReadAllBytes(path);
-            Assert.Equal((byte)'O', bytes[0]); // no BOM
+            Assert.Equal((byte)'=', bytes[0]); // no BOM
             Assert.Equal(result.ResultText, File.ReadAllText(path));
-            Assert.StartsWith("October 2026 London Fine Instruments & Bows\n", result.ResultText);
+            Assert.StartsWith("=====e2026OctLondon=====\n", result.ResultText);
             Assert.True(File.Exists(Path.Combine(_dir, "Risultati", "3240", "allret.txt")));
-            Assert.False(Directory.Exists(Path.Combine(_dir, "Foto")));
+            Assert.Empty(Directory.GetDirectories(Path.Combine(_dir, "Foto", "3240")));
         }
 
         [Fact]
@@ -104,14 +146,14 @@ namespace AsteTarisio.Tests
             int firstPhotoAt = progress.FindIndex(s => s.Message.StartsWith("Foto "));
             Assert.True(textAt >= 0, "no status carried the text");
             Assert.True(textAt < firstPhotoAt, "text must be ready before photos start");
-            Assert.StartsWith("October 2026 London", progress[textAt].ResultText);
+            Assert.Contains("October 2026 London", progress[textAt].ResultText);
         }
 
         [Fact]
         public async Task Run_SkipsExistingPhotos()
         {
             var detail = LotParser.Parse(TestFiles.Read("lot-3240-2.json"));
-            var first = PhotoTargets.For(_dir, 3240, 2, detail)[0];
+            var first = PhotoTargets.For(Path.Combine(_dir, "Foto"), 3240, 2, detail)[0];
             Directory.CreateDirectory(Path.GetDirectoryName(first.FilePath));
             File.WriteAllBytes(first.FilePath, new byte[] { 9 });
 
@@ -162,7 +204,7 @@ namespace AsteTarisio.Tests
             int before = LotRequests();
             var again = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
             Assert.Equal(before, LotRequests());
-            Assert.Contains("137653\t137/137653/photo-442901-1920-d036418b.jpg;", again.ResultText);
+            Assert.Contains("137653\t137/137653/ photo-442901-1920-d036418b.jpg;", again.ResultText);
         }
 
         [Fact]
@@ -237,7 +279,7 @@ namespace AsteTarisio.Tests
             File.WriteAllText(Path.Combine(dati, "lotto-1.json"), "{broken");
             var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
             Assert.Contains(_handler.Requests, r => r.RequestUri.ToString() == "https://tarisio.com/api/lot/3240/1");
-            Assert.Contains("137653\t137/137653/photo-442901-1920-d036418b.jpg;", result.ResultText);
+            Assert.Contains("137653\t137/137653/ photo-442901-1920-d036418b.jpg;", result.ResultText);
         }
 
         [Fact]
@@ -277,11 +319,91 @@ namespace AsteTarisio.Tests
             var c = CatalogParser.Parse(TestFiles.Read("catalog-3247-t2.html"));
             c.Lots = c.Lots.Where(l => l.Lot == 1).ToList();
             var result = await MakeRunner().RunAsync(c, new HashSet<int>(), null, CancellationToken.None);
-            Assert.StartsWith("T2 November 2026 Berlin\nhttps://tarisio.com/auctions/catalog-t2/3247\n*1 ", result.ResultText);
-            Assert.Contains("129534\t129/129534/photo-452731-1920-462d4a8b.jpg;<br>", result.ResultText);
+            Assert.Contains("\nT2 November 2026 Berlin\nhttps://tarisio.com/auctions/catalog-t2/3247\n*1 ", result.ResultText);
+            Assert.Contains("129534\t129/129534/ photo-452731-1920-462d4a8b.jpg;<br>", result.ResultText);
             Assert.Empty(result.Skipped);
             var api = _handler.Requests.Single(r => r.RequestUri.ToString() == "https://tarisio.com/api/lot/3247/1");
             Assert.Equal("https://tarisio.com/auctions/catalog-t2/3247", api.Headers.Referrer.ToString());
+        }
+
+        private string SaleFolder => Path.Combine(_dir, "Foto", "3240");
+        private string CatalogPdf => Path.Combine(SaleFolder, "tarisio_october_2026_london.pdf");
+        private string CorrectionsPdf => Path.Combine(SaleFolder, "tarisio_october_2026_london_corrections.pdf");
+
+        [Fact]
+        public async Task Run_SavesCatalogPdfsCoverAndAllPdfInSaleFolder()
+        {
+            var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
+            Assert.StartsWith("%PDF", File.ReadAllText(CatalogPdf));
+            Assert.StartsWith("%PDF", File.ReadAllText(CorrectionsPdf));
+            Assert.Equal(CatalogPdf, _docs.CoverFrom);
+            Assert.Equal(Path.Combine(SaleFolder, "tarisio_october_2026_london_all.jpg"), _docs.CoverTo);
+            Assert.Equal(new[] { CatalogPdf, CorrectionsPdf, _docs.PrintedPdf }, _docs.MergedParts);
+            Assert.Equal(Path.Combine(SaleFolder, "tarisio_october_2026_london_all.pdf"), _docs.MergedInto);
+            Assert.Contains("<div class=\"lot\">", File.ReadAllText(_docs.PrintedHtml));
+            Assert.Empty(result.Skipped);
+        }
+
+        [Fact]
+        public async Task Run_SecondRun_KeepsFinishedCatalogFiles()
+        {
+            await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
+            _handler.Requests.Clear();
+            _docs.Reset();
+
+            await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
+
+            Assert.DoesNotContain(_handler.Requests, r => r.RequestUri.ToString().Contains("/catalogs/"));
+            Assert.Null(_docs.CoverTo);
+            Assert.Null(_docs.MergedInto);
+        }
+
+        [Fact]
+        public async Task Run_LiveSale_RedoesThePrintedPageAndAllPdf()
+        {
+            var live = ThreeLots();
+            live.IsActive = true;
+            await MakeRunner().RunAsync(live, new HashSet<int>(), null, CancellationToken.None);
+            _docs.Reset();
+
+            await MakeRunner().RunAsync(live, new HashSet<int>(), null, CancellationToken.None);
+
+            Assert.Null(_docs.CoverTo);
+            Assert.NotNull(_docs.MergedInto);
+        }
+
+        [Fact]
+        public async Task Run_NoBrowser_JoinsTheTwoPdfsAndSaysSo()
+        {
+            _docs.NoBrowser = true;
+            var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
+            Assert.Equal(new[] { CatalogPdf, CorrectionsPdf }, _docs.MergedParts);
+            Assert.Contains(result.Skipped, s => s.Contains("Edge o Chrome"));
+        }
+
+        [Fact]
+        public async Task Run_PdfsRefused_TextAndPhotosStillDone()
+        {
+            _pdfsMissing = true;
+            var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int> { 2 }, null, CancellationToken.None);
+            Assert.Contains(result.Skipped, s => s.Contains("PDF del catalogo"));
+            Assert.False(File.Exists(CatalogPdf));
+            Assert.Null(_docs.CoverTo);
+            Assert.Null(_docs.MergedInto);
+            Assert.False(result.SiteBlocked);
+            Assert.Equal(PhotoCount(2), result.PhotosSaved);
+        }
+
+        [Fact]
+        public async Task Run_UsesTheChosenPhotoFolder()
+        {
+            string chosen = Path.Combine(_dir, "Altrove");
+            var runner = MakeRunner();
+            runner.PhotoRoot = chosen;
+            await runner.RunAsync(ThreeLots(), new HashSet<int> { 2 }, null, CancellationToken.None);
+            Assert.Equal(PhotoCount(2), Directory.GetFiles(Path.Combine(chosen, "3240", "Lotto 2")).Length);
+            Assert.True(File.Exists(Path.Combine(chosen, "3240", "tarisio_october_2026_london.pdf")));
+            Assert.False(Directory.Exists(Path.Combine(_dir, "Foto")));
         }
 
         [Fact]

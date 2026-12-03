@@ -7,6 +7,30 @@ namespace AsteTarisio
 {
     public partial class App : Application
     {
+        static App()
+        {
+            AppDomain.CurrentDomain.AssemblyResolve += ResolveEmbedded;
+        }
+
+        /// <summary>Loads libraries shipped inside the exe (PdfSharp), so the program stays a single file.</summary>
+        private static System.Reflection.Assembly ResolveEmbedded(object sender, ResolveEventArgs args)
+        {
+            string name = new System.Reflection.AssemblyName(args.Name).Name;
+            using (var stream = typeof(App).Assembly.GetManifestResourceStream("Embedded." + name + ".dll"))
+            {
+                if (stream == null) return null;
+                var bytes = new byte[stream.Length];
+                int read = 0;
+                while (read < bytes.Length)
+                {
+                    int n = stream.Read(bytes, read, bytes.Length - read);
+                    if (n <= 0) break;
+                    read += n;
+                }
+                return System.Reflection.Assembly.Load(bytes);
+            }
+        }
+
         protected override void OnStartup(StartupEventArgs e)
         {
             DispatcherUnhandledException += OnUnhandled;

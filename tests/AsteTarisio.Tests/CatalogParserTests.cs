@@ -67,6 +67,38 @@ namespace AsteTarisio.Tests
         }
 
         [Fact]
+        public void Parse_SaleDetailsForTheHeader()
+        {
+            var c = CatalogParser.Parse(TestFiles.Read("catalog-3240.html"));
+            Assert.Equal("October 2026", c.SaleName);
+            Assert.Equal("London", c.City);
+            Assert.Equal(new System.DateTime(2026, 10, 15, 11, 0, 0), c.StartDate);
+            Assert.Equal(new System.DateTime(2026, 10, 27, 23, 59, 0), c.EndDate);
+            Assert.Equal("https://images.tarisio.com/catalogs/tarisio_october_2026_london.pdf", c.CatalogPdf);
+            Assert.Equal("https://images.tarisio.com/catalogs/tarisio_october_2026_london_corrections.pdf", c.AddendaPdf);
+        }
+
+        [Fact]
+        public void Parse_T2_HasNoCorrections()
+        {
+            var c = CatalogParser.Parse(TestFiles.Read("catalog-3247-t2.html"));
+            Assert.Equal("https://images.tarisio.com/catalogs/november_2026_t2_berlin.pdf", c.CatalogPdf);
+            Assert.Null(c.AddendaPdf);
+        }
+
+        [Fact]
+        public void Parse_LotDetailsForThePrintedPage()
+        {
+            var lot1 = CatalogParser.Parse(TestFiles.Read("catalog-3247-t2.html")).Lots.Single(l => l.Lot == 1);
+            Assert.Equal("By Peter Benedek, 1997.", lot1.Label);
+            Assert.Equal(100, lot1.LowEst);
+            Assert.Equal(150, lot1.HighEst);
+            Assert.Equal("photo-452731", lot1.ThumbPart);
+            Assert.Equal("/photos/129/129534/129534_1.jpg", lot1.ThumbSrc);
+            Assert.Equal(new[] { 0, 0, 2480, 3439 }, lot1.ThumbBbox);
+        }
+
+        [Fact]
         public void Parse_Main_IsNotT2()
         {
             var c = CatalogParser.Parse(TestFiles.Read("catalog-3240.html"));

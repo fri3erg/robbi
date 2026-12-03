@@ -33,6 +33,32 @@ namespace AsteTarisio.Tests
             Assert.Equal("https://images.tarisio.com/136/136304/photo-440046-1920-6c413cc0.jpg", ImageUrls.ForPhoto(136304, p));
         }
 
+        [Fact]
+        public void ForPhoto_NarrowerThan960_UsesTheW960Tier()
+        {
+            // Verified on the live site: the 1920/q72 link for this 908 px photo returns 403, the w960/q82 one 200.
+            var p = new Photo { Filename = "136611_1.jpg", Src = "/photos/136/136611/136611_1.jpg", ImgId = 452908, Width = 908, Height = 2734 };
+            Assert.Equal("https://images.tarisio.com/136/136611/photo-452908-908-d00cc698.jpg", ImageUrls.ForPhoto(136611, p));
+        }
+
+        [Fact]
+        public void FolderAndName_SplitTheLink()
+        {
+            var p = new Photo { Filename = "129534_1.jpg", Src = "/photos/129/129534/129534_1.jpg", ImgId = 452731, Width = 2480, Height = 3439 };
+            Assert.Equal("129/129534/", ImageUrls.Folder(129534));
+            Assert.Equal("photo-452731-1920-462d4a8b.jpg", ImageUrls.NameForPhoto(129534, p));
+            Assert.Null(ImageUrls.NameForPhoto(129534, new Photo { Filename = "x.jpg" }));
+        }
+
+        [Fact]
+        public void Thumbnail_MatchesCatalogPageSrcset()
+        {
+            // From the 3247 catalog page: srcSet "…photo-452731-340-2902609d.jpg 340w".
+            var lot = new CatalogLot { Id = 129534, ThumbPart = "photo-452731", ThumbSrc = "/photos/129/129534/129534_1.jpg", ThumbBbox = new[] { 0, 0, 2480, 3439 } };
+            Assert.Equal("https://images.tarisio.com/129/129534/photo-452731-340-2902609d.jpg", ImageUrls.Thumbnail(lot));
+            Assert.Null(ImageUrls.Thumbnail(new CatalogLot { Id = 1 }));
+        }
+
         [Theory]
         [InlineData("photo-453656", "photo-453656")]
         [InlineData("F 2", "f-2")]
@@ -47,9 +73,9 @@ namespace AsteTarisio.Tests
         public void PhotoTargets_Paths()
         {
             var d = new LotDetail { Id = 135450, Photos = { new Photo { Filename = "l135450fb.jpg", Src = "/photos/135/135450/l135450fb.jpg", ImgId = 7, Width = 2500, Height = 2000 } } };
-            var t = PhotoTargets.For(@"C:\base", 3240, 2, d);
+            var t = PhotoTargets.For(@"C:\foto", 3240, 2, d);
             Assert.Single(t);
-            Assert.Equal(Path.Combine(@"C:\base", "Foto", "3240", "Lotto 2", "l135450fb.jpg"), t[0].FilePath);
+            Assert.Equal(Path.Combine(@"C:\foto", "3240", "Lotto 2", "l135450fb.jpg"), t[0].FilePath);
             Assert.Equal(ImageUrls.ForPhoto(135450, d.Photos[0]), t[0].Url);
         }
 
