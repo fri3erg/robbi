@@ -47,6 +47,21 @@ namespace AsteTarisio.Tests
             Assert.Null(isT2);
         }
 
+        [Theory]
+        [InlineData("https://images.tarisio.com/catalogs/x.pdf", true)]
+        [InlineData("https://tarisio.com/catalogs/x.pdf", true)]
+        [InlineData("http://images.tarisio.com/catalogs/x.pdf", false)]
+        [InlineData("file:///C:/Windows/win.ini", false)]
+        [InlineData("https://evil.example/x.pdf", false)]
+        [InlineData("https://images.tarisio.com.evil.example/x.pdf", false)]
+        [InlineData("https://nottarisio.com/x.pdf", false)]
+        [InlineData("not a url", false)]
+        [InlineData(null, false)]
+        public void TrustedSiteUrl_OnlyHttpsOnTarisio(string url, bool trusted)
+        {
+            Assert.Equal(trusted ? url : null, CatalogInput.TrustedSiteUrl(url));
+        }
+
         [Fact]
         public void CatalogUrl_IsCanonical()
         {

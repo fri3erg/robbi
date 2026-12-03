@@ -35,8 +35,11 @@ namespace AsteTarisio.Core
         {
             foreach (var value in new[] { url, userAgent, referer, bodyPath, headerPath })
                 if (value != null && value.IndexOf('"') >= 0) throw new ArgumentException("Quote character not allowed in curl argument");
+            // Only web pages over https: never let a URL from page data make curl read local files or other protocols.
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri) || uri.Scheme != Uri.UriSchemeHttps)
+                throw new ArgumentException("Only https addresses are fetched");
 
-            var sb = new StringBuilder("-sS --compressed --max-time 300");
+            var sb = new StringBuilder("-sS --compressed --max-time 300 --proto =https --proto-redir =https");
             sb.Append(" -A \"").Append(userAgent).Append('"');
             if (!string.IsNullOrEmpty(referer)) sb.Append(" -e \"").Append(referer).Append('"');
             sb.Append(" -o \"").Append(bodyPath).Append('"');

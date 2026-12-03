@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -27,6 +28,18 @@ namespace AsteTarisio.Core
             if (!m.Success || !int.TryParse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out saleId)) return false;
             isT2 = m.Groups[1].Success;
             return true;
+        }
+
+        /// <summary>
+        /// The URL when it is https on tarisio.com or one of its subdomains (images.tarisio.com), else null.
+        /// Addresses read from page data go through this before anything is downloaded.
+        /// </summary>
+        public static string TrustedSiteUrl(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out Uri uri)) return null;
+            if (uri.Scheme != Uri.UriSchemeHttps) return null;
+            string host = uri.Host.ToLowerInvariant();
+            return host == "tarisio.com" || host.EndsWith(".tarisio.com", StringComparison.Ordinal) ? url : null;
         }
 
         /// <summary>Main sales live at /auctions/catalog/N, T2 sales at /auctions/catalog-t2/N.</summary>

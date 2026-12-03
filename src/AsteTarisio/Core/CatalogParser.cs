@@ -47,8 +47,8 @@ namespace AsteTarisio.Core
                 City = NonEmpty(Rsc(sale.Str("city"))),
                 StartDate = SaleDate(sale.Str("startDate")),
                 EndDate = SaleDate(sale.Str("endDate")),
-                CatalogPdf = NonEmpty(Rsc(sale.Str("catalogPdf"))),
-                AddendaPdf = NonEmpty(Rsc(sale.Str("addendaPdf"))),
+                CatalogPdf = CatalogInput.TrustedSiteUrl(NonEmpty(Rsc(sale.Str("catalogPdf")))),
+                AddendaPdf = CatalogInput.TrustedSiteUrl(NonEmpty(Rsc(sale.Str("addendaPdf")))),
             };
             foreach (var l in lots)
             {
