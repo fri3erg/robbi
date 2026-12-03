@@ -42,6 +42,7 @@ namespace AsteTarisio.Core
                 Title = TitleFrom(html),
                 CurrencySymbol = Rsc(sale.Str("currencySymbol")) ?? SymbolFor(lots.FirstOrDefault().Str("currency")),
                 IsActive = sale.Str("state") == "active",
+                IsT2 = sale.Str("type") == "t2",
             };
             foreach (var l in lots)
             {
@@ -71,7 +72,9 @@ namespace AsteTarisio.Core
             if (!m.Success) return "";
             string title = WebUtility.HtmlDecode(m.Groups[1].Value).Trim();
             var parts = title.Split(new[] { " - " }, StringSplitOptions.None).ToList();
+            // Main sales: "Tarisio - October 2026 - London - …"; T2 sales: "T2 - November 2026 - Berlin - Tarisio".
             if (parts.Count > 1 && parts[0].Trim() == "Tarisio") parts.RemoveAt(0);
+            else if (parts.Count > 1 && parts[parts.Count - 1].Trim() == "Tarisio") parts.RemoveAt(parts.Count - 1);
             return string.Join(" ", parts.Select(p => p.Trim()));
         }
 

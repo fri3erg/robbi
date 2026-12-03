@@ -9,6 +9,11 @@ namespace AsteTarisio.Core
         public string Title { get; set; }
         public string CurrencySymbol { get; set; }
         public bool IsActive { get; set; }
+
+        /// <summary>A T2 sale (Tarisio's trade auctions), whose pages live under catalog-t2.</summary>
+        public bool IsT2 { get; set; }
+
+        public string Url => CatalogInput.CatalogUrl(SaleId, IsT2);
         public List<CatalogLot> Lots { get; set; } = new List<CatalogLot>();
     }
 

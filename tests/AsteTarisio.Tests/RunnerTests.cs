@@ -35,8 +35,12 @@ namespace AsteTarisio.Tests
             string url = r.RequestUri.ToString();
             if (url == "https://tarisio.com/auctions/catalog/3240")
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(TestFiles.Read("catalog-3240.html")) };
+            if (url == "https://tarisio.com/auctions/catalog-t2/3247")
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(TestFiles.Read("catalog-3247-t2.html")) };
             if (_siteBlocked && url.StartsWith("https://tarisio.com/api/"))
                 return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            if (url == "https://tarisio.com/api/lot/3247/1")
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(TestFiles.Read("lot-3247-1.json")) };
             if (url.StartsWith("https://tarisio.com/api/lot/3240/"))
             {
                 int lot = int.Parse(url.Substring(url.LastIndexOf('/') + 1));
@@ -241,6 +245,43 @@ namespace AsteTarisio.Tests
         {
             var c = await MakeRunner().LoadCatalogAsync("https://tarisio.com/auctions/catalog/3240", CancellationToken.None);
             Assert.Equal(124, c.Lots.Count);
+        }
+
+        [Fact]
+        public async Task Load_T2Url_FetchesT2Catalog()
+        {
+            var c = await MakeRunner().LoadCatalogAsync("https://tarisio.com/auctions/catalog-t2/3247", CancellationToken.None);
+            Assert.True(c.IsT2);
+            Assert.Single(_handler.Requests);
+        }
+
+        [Fact]
+        public async Task Load_NumberOfT2Sale_FallsBackToT2()
+        {
+            var c = await MakeRunner().LoadCatalogAsync("3247", CancellationToken.None);
+            Assert.Equal(146, c.Lots.Count);
+            Assert.Equal(new[] { "https://tarisio.com/auctions/catalog/3247", "https://tarisio.com/auctions/catalog-t2/3247" },
+                _handler.Requests.Select(r => r.RequestUri.ToString()).ToArray());
+        }
+
+        [Fact]
+        public async Task Load_MainUrl_DoesNotTryT2()
+        {
+            await Assert.ThrowsAsync<CatalogGoneException>(() => MakeRunner().LoadCatalogAsync("https://tarisio.com/auctions/catalog/3999", CancellationToken.None));
+            Assert.Single(_handler.Requests);
+        }
+
+        [Fact]
+        public async Task Run_T2_UsesT2UrlInTextAndReferer()
+        {
+            var c = CatalogParser.Parse(TestFiles.Read("catalog-3247-t2.html"));
+            c.Lots = c.Lots.Where(l => l.Lot == 1).ToList();
+            var result = await MakeRunner().RunAsync(c, new HashSet<int>(), null, CancellationToken.None);
+            Assert.StartsWith("T2 November 2026 Berlin\nhttps://tarisio.com/auctions/catalog-t2/3247\n*1 ", result.ResultText);
+            Assert.Contains("129534	129534_1.jpg;<br>", result.ResultText);
+            Assert.Empty(result.Skipped);
+            var api = _handler.Requests.Single(r => r.RequestUri.ToString() == "https://tarisio.com/api/lot/3247/1");
+            Assert.Equal("https://tarisio.com/auctions/catalog-t2/3247", api.Headers.Referrer.ToString());
         }
 
         [Fact]

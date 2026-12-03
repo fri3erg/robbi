@@ -51,6 +51,30 @@ namespace AsteTarisio.Tests
         }
 
         [Fact]
+        public void Parse_T2()
+        {
+            var c = CatalogParser.Parse(TestFiles.Read("catalog-3247-t2.html"));
+            Assert.True(c.IsT2);
+            Assert.False(c.IsActive);
+            Assert.Equal(3247, c.SaleId);
+            Assert.Equal(146, c.Lots.Count);
+            Assert.Equal("€", c.CurrencySymbol);
+            Assert.Equal("T2 November 2026 Berlin", c.Title);
+            Assert.Equal("https://tarisio.com/auctions/catalog-t2/3247", c.Url);
+            var lot1 = c.Lots.Single(l => l.Lot == 1);
+            Assert.Equal(80, lot1.Hammer);
+            Assert.Equal(16, lot1.BuyerPremium);
+        }
+
+        [Fact]
+        public void Parse_Main_IsNotT2()
+        {
+            var c = CatalogParser.Parse(TestFiles.Read("catalog-3240.html"));
+            Assert.False(c.IsT2);
+            Assert.Equal("https://tarisio.com/auctions/catalog/3240", c.Url);
+        }
+
+        [Fact]
         public void Parse_PageWithoutLots_Throws()
         {
             Assert.Throws<System.FormatException>(() => CatalogParser.Parse("<html><title>Tarisio - Sale not available</title></html>"));

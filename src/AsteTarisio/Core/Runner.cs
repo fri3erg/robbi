@@ -51,20 +51,26 @@ namespace AsteTarisio.Core
 
         public async Task<Catalog> LoadCatalogAsync(string input, CancellationToken ct)
         {
-            if (!CatalogInput.TryParseSaleId(input, out int saleId))
-                throw new ArgumentException("Indirizzo non riconosciuto: incolla l'indirizzo del catalogo Tarisio oppure solo il numero (per esempio 3240).");
+            if (!CatalogInput.TryParse(input, out int saleId, out bool? isT2))
+                throw new ArgumentException("Indirizzo non riconosciuto: incolla l'indirizzo del catalogo Tarisio oppure solo il numero (per esempio 3253).");
 
-            string url = CatalogInput.CatalogUrl(saleId);
-            string html;
-            try
+            // With only the number we don't know if it is a main or a T2 sale: try the main catalog,
+            // then T2 if that one does not exist.
+            string html = null;
+            foreach (bool t2 in isT2.HasValue ? new[] { isT2.Value } : new[] { false, true })
             {
-                html = await _http.GetStringAsync(url, "https://tarisio.com/auctions/auction-calendar", PaceKind.Page, ct).ConfigureAwait(false);
+                string url = CatalogInput.CatalogUrl(saleId, t2);
+                try
+                {
+                    html = await _http.GetStringAsync(url, "https://tarisio.com/auctions/auction-calendar", PaceKind.Page, ct).ConfigureAwait(false);
+                    break;
+                }
+                catch (HttpGoneException)
+                {
+                    Log.Write(_baseDir, url + " returned 404");
+                }
             }
-            catch (HttpGoneException)
-            {
-                Log.Write(_baseDir, "Catalog " + saleId + " returned 404");
-                throw new CatalogGoneException(saleId);
-            }
+            if (html == null) throw new CatalogGoneException(saleId);
 
             Catalog catalog;
             try
@@ -85,7 +91,7 @@ namespace AsteTarisio.Core
         {
             var result = new RunResult();
             var details = new Dictionary<int, LotDetail>();
-            string catalogUrl = CatalogInput.CatalogUrl(c.SaleId);
+            string catalogUrl = c.Url;
             string sale = c.SaleId.ToString(CultureInfo.InvariantCulture);
 
             var lots = c.Lots.Where(l => !l.Withdrawn).OrderBy(l => l.Lot).ToList();

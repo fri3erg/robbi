@@ -136,7 +136,7 @@ namespace AsteTarisio.Core
         public static string FormatResult(Catalog catalog, IDictionary<int, LotDetail> details)
         {
             var sb = new StringBuilder();
-            sb.Append(catalog.Title).Append('\n').Append(CatalogInput.CatalogUrl(catalog.SaleId)).Append('\n');
+            sb.Append(catalog.Title).Append('\n').Append(catalog.Url).Append('\n');
             foreach (var lot in catalog.Lots.OrderBy(l => l.Lot))
             {
                 details.TryGetValue(lot.Lot, out LotDetail detail);

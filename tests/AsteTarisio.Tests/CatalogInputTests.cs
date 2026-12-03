@@ -28,10 +28,30 @@ namespace AsteTarisio.Tests
             Assert.False(CatalogInput.TryParseSaleId(input, out _));
         }
 
+        [Theory]
+        [InlineData("https://tarisio.com/auctions/catalog-t2/3247", true)]
+        [InlineData("https://tarisio.com/auctions/lot-t2/3247/12", true)]
+        [InlineData("https://tarisio.com/auctions/catalog/3247", false)]
+        [InlineData("https://tarisio.com/auctions/lot/3247/12", false)]
+        public void TryParse_TellsT2FromUrl(string input, bool t2)
+        {
+            Assert.True(CatalogInput.TryParse(input, out int id, out bool? isT2));
+            Assert.Equal(3247, id);
+            Assert.Equal(t2, isT2);
+        }
+
+        [Fact]
+        public void TryParse_NumberAlone_DoesNotKnowT2()
+        {
+            Assert.True(CatalogInput.TryParse("3247", out _, out bool? isT2));
+            Assert.Null(isT2);
+        }
+
         [Fact]
         public void CatalogUrl_IsCanonical()
         {
-            Assert.Equal("https://tarisio.com/auctions/catalog/3240", CatalogInput.CatalogUrl(3240));
+            Assert.Equal("https://tarisio.com/auctions/catalog/3240", CatalogInput.CatalogUrl(3240, false));
+            Assert.Equal("https://tarisio.com/auctions/catalog-t2/3247", CatalogInput.CatalogUrl(3247, true));
         }
     }
 }
