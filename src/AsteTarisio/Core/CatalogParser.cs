@@ -39,6 +39,7 @@ namespace AsteTarisio.Core
             var catalog = new Catalog
             {
                 SaleId = sale.Int("saleId") ?? 0,
+                PageHtml = html,
                 Title = TitleFrom(html),
                 CurrencySymbol = Rsc(sale.Str("currencySymbol")) ?? SymbolFor(lots.FirstOrDefault().Str("currency")),
                 IsActive = sale.Str("state") == "active",

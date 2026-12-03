@@ -7,6 +7,9 @@ namespace AsteTarisio.Core
     {
         public int SaleId { get; set; }
         public string Title { get; set; }
+
+        /// <summary>The catalog page as downloaded, for the local copy that is photographed.</summary>
+        public string PageHtml { get; set; }
         public string CurrencySymbol { get; set; }
         public bool IsActive { get; set; }
 

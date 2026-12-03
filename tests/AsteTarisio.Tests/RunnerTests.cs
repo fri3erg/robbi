@@ -20,9 +20,9 @@ namespace AsteTarisio.Tests
 
         public void Reset() => CoverFrom = CoverTo = PrintedHtml = PrintedPdf = MergedInto = null;
 
-        public Task RenderCoverAsync(string pdfPath, string jpgPath, CancellationToken ct)
+        public Task ScreenshotAsync(string htmlPath, string jpgPath, CancellationToken ct)
         {
-            CoverFrom = pdfPath;
+            CoverFrom = htmlPath;
             CoverTo = jpgPath;
             File.WriteAllBytes(jpgPath, new byte[] { 0xFF, 0xD8, 0xFF });
             return Task.CompletedTask;
@@ -83,6 +83,10 @@ namespace AsteTarisio.Tests
                 if (_missingLots.Contains(lot)) return new HttpResponseMessage(HttpStatusCode.NotFound);
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(TestFiles.Read("lot-3240-" + lot + ".json")) };
             }
+            if (url.StartsWith("https://tarisio.com/_next/static/css/"))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("@font-face{src:url(/_next/static/media/f.woff2)}") };
+            if (url.StartsWith("https://tarisio.com/_next/static/media/") || url.StartsWith("https://tarisio.com/images/"))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[] { 1, 2, 3 }) };
             if (url.StartsWith(ImageUrls.Host + "/catalogs/"))
             {
                 if (_imagesAreHtml || _pdfsMissing)
@@ -336,8 +340,14 @@ namespace AsteTarisio.Tests
             var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
             Assert.StartsWith("%PDF", File.ReadAllText(CatalogPdf));
             Assert.StartsWith("%PDF", File.ReadAllText(CorrectionsPdf));
-            Assert.Equal(CatalogPdf, _docs.CoverFrom);
             Assert.Equal(Path.Combine(SaleFolder, "tarisio_october_2026_london_all.jpg"), _docs.CoverTo);
+            // The screenshot is of a local copy of the site's catalog page, with the site's styles saved alongside.
+            string sito = Path.Combine(_dir, "Risultati", "sito");
+            Assert.Equal(Path.Combine(sito, "catalogo-3240.html"), _docs.CoverFrom);
+            Assert.Contains("href=\"_next/static/css/", File.ReadAllText(_docs.CoverFrom));
+            Assert.NotEmpty(Directory.GetFiles(Path.Combine(sito, "_next", "static", "css")));
+            Assert.Contains("url(../../../_next/static/media/f.woff2)", File.ReadAllText(Directory.GetFiles(Path.Combine(sito, "_next", "static", "css"))[0]));
+            Assert.True(File.Exists(Path.Combine(sito, "_next", "static", "media", "f.woff2")));
             Assert.Equal(new[] { CatalogPdf, CorrectionsPdf, _docs.PrintedPdf }, _docs.MergedParts);
             Assert.Equal(Path.Combine(SaleFolder, "tarisio_october_2026_london_all.pdf"), _docs.MergedInto);
             Assert.Contains("<div class=\"lot\">", File.ReadAllText(_docs.PrintedHtml));
@@ -354,8 +364,16 @@ namespace AsteTarisio.Tests
             await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), null, CancellationToken.None);
 
             Assert.DoesNotContain(_handler.Requests, r => r.RequestUri.ToString().Contains("/catalogs/"));
+            Assert.DoesNotContain(_handler.Requests, r => r.RequestUri.ToString().Contains("/_next/") || r.RequestUri.ToString().Contains("tarisio.com/images/"));
             Assert.Null(_docs.CoverTo);
             Assert.Null(_docs.MergedInto);
+        }
+
+        [Fact]
+        public void SiteFilesAreSharedBetweenSales()
+        {
+            // Covered by Run_SecondRun_KeepsFinishedCatalogFiles: the site copy lives in Risultati\sito, not per sale.
+            Assert.Equal(Path.Combine(_dir, "Risultati", "sito"), Runner.SiteCopyFolder(_dir));
         }
 
         [Fact]
@@ -388,7 +406,7 @@ namespace AsteTarisio.Tests
             var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int> { 2 }, null, CancellationToken.None);
             Assert.Contains(result.Skipped, s => s.Contains("PDF del catalogo"));
             Assert.False(File.Exists(CatalogPdf));
-            Assert.Null(_docs.CoverTo);
+            Assert.NotNull(_docs.CoverTo); // the screenshot doesn't need the PDFs
             Assert.Null(_docs.MergedInto);
             Assert.False(result.SiteBlocked);
             Assert.Equal(PhotoCount(2), result.PhotosSaved);

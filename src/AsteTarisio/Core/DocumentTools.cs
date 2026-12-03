@@ -6,52 +6,63 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
+using System.Windows.Media.Imaging;
 using PdfSharp.Pdf.IO;
 
 namespace AsteTarisio.Core
 {
     /// <summary>
-    /// The real document tools: Windows' built-in PDF renderer (Windows.Data.Pdf) for the cover picture,
-    /// Edge or Chrome in headless mode to print the lot page, PdfSharp (embedded in the exe) to join PDFs.
+    /// The real document tools: Edge or Chrome in headless mode to photograph the saved catalog page and to print
+    /// the lot page, PdfSharp (embedded in the exe) to join PDFs.
     /// </summary>
     public class DocumentTools : IDocumentTools
     {
-        private static readonly TimeSpan PrintTimeout = TimeSpan.FromMinutes(3);
+        private static readonly TimeSpan BrowserTimeout = TimeSpan.FromMinutes(3);
         private readonly string _browserProfile;
 
         /// <param name="browserProfile">A private browser profile folder, so Rob's own browser is never touched.</param>
         public DocumentTools(string browserProfile) => _browserProfile = browserProfile;
 
-        public Task RenderCoverAsync(string pdfPath, string jpgPath, CancellationToken ct) =>
-            Task.Run(async () =>
+        public async Task ScreenshotAsync(string htmlPath, string jpgPath, CancellationToken ct)
+        {
+            string png = Path.GetFullPath(jpgPath) + ".png";
+            if (File.Exists(png)) File.Delete(png);
+            await RunBrowserAsync(htmlPath, new[]
             {
-                var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(Path.GetFullPath(pdfPath)).AsTask(ct).ConfigureAwait(false);
-                var doc = await Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(file).AsTask(ct).ConfigureAwait(false);
-                using (var page = doc.GetPage(0))
-                using (var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream())
+                "--hide-scrollbars", "--window-size=1280,1000", "--virtual-time-budget=15000",
+                "--screenshot=" + Quote(png),
+            }, ct).ConfigureAwait(false);
+            if (!File.Exists(png) || new FileInfo(png).Length < 100)
+                throw new IOException("The browser wrote no screenshot");
+            byte[] jpg;
+            using (var input = File.OpenRead(png))
+            {
+                var frame = BitmapDecoder.Create(input, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+                var encoder = new JpegBitmapEncoder { QualityLevel = 85 };
+                encoder.Frames.Add(BitmapFrame.Create(frame));
+                using (var output = new MemoryStream())
                 {
-                    var options = new Windows.Data.Pdf.PdfPageRenderOptions
-                    {
-                        DestinationWidth = 800,
-                        BitmapEncoderId = Windows.Graphics.Imaging.BitmapEncoder.JpegEncoderId,
-                    };
-                    await page.RenderToStreamAsync(stream, options).AsTask(ct).ConfigureAwait(false);
-                    var bytes = new byte[stream.Size];
-                    using (var s = stream.AsStreamForRead())
-                    {
-                        int read = 0;
-                        while (read < bytes.Length)
-                        {
-                            int n = s.Read(bytes, read, bytes.Length - read);
-                            if (n <= 0) break;
-                            read += n;
-                        }
-                    }
-                    WriteAtomic(jpgPath, bytes);
+                    encoder.Save(output);
+                    jpg = output.ToArray();
                 }
-            }, ct);
+            }
+            File.Delete(png);
+            WriteAtomic(jpgPath, jpg);
+        }
 
         public async Task PrintToPdfAsync(string htmlPath, string pdfPath, CancellationToken ct)
+        {
+            await RunBrowserAsync(htmlPath, new[]
+            {
+                "--no-pdf-header-footer", "--virtual-time-budget=30000",
+                "--print-to-pdf=" + Quote(Path.GetFullPath(pdfPath)),
+            }, ct).ConfigureAwait(false);
+            if (!File.Exists(pdfPath) || new FileInfo(pdfPath).Length < 100)
+                throw new IOException("The browser wrote no PDF");
+        }
+
+        /// <summary>Opens a local page in headless Edge/Chrome with a private profile and waits for it to finish.</summary>
+        private async Task RunBrowserAsync(string htmlPath, string[] extra, CancellationToken ct)
         {
             string browser = FindBrowser() ?? throw new BrowserMissingException();
             Directory.CreateDirectory(_browserProfile);
@@ -59,14 +70,13 @@ namespace AsteTarisio.Core
             var args = string.Join(" ", new[]
             {
                 "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-                "--user-data-dir=" + Quote(_browserProfile), "--no-pdf-header-footer", "--virtual-time-budget=30000",
-                "--print-to-pdf=" + Quote(Path.GetFullPath(pdfPath)), Quote(url),
-            });
+                "--user-data-dir=" + Quote(_browserProfile),
+            }.Concat(extra).Concat(new[] { Quote(url) }));
             var psi = new ProcessStartInfo(browser, args) { UseShellExecute = false, CreateNoWindow = true };
             using (var process = Process.Start(psi))
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                timeout.CancelAfter(PrintTimeout);
+                timeout.CancelAfter(BrowserTimeout);
                 try
                 {
                     await Task.Run(() => { while (!process.WaitForExit(250)) timeout.Token.ThrowIfCancellationRequested(); }, CancellationToken.None)
@@ -76,11 +86,9 @@ namespace AsteTarisio.Core
                 {
                     try { process.Kill(); } catch { }
                     ct.ThrowIfCancellationRequested();
-                    throw new TimeoutException("The browser did not finish printing within " + PrintTimeout.TotalMinutes + " minutes");
+                    throw new TimeoutException("The browser did not finish within " + BrowserTimeout.TotalMinutes + " minutes");
                 }
             }
-            if (!File.Exists(pdfPath) || new FileInfo(pdfPath).Length < 100)
-                throw new IOException("The browser wrote no PDF");
         }
 
         public void MergePdfs(IList<string> parts, string outputPath)

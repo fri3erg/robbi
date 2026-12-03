@@ -9,8 +9,8 @@ Programmino per raccogliere le offerte e le fotografie dei lotti di un catalogo 
 4. Premi **Copia testo** e incollalo nel wiki, oppure **Salva testo…** per un file .txt e **Salva XML…** per il file
    da importare nel wiki. Il testo è anche in `Risultati\<numero>\result.txt`.
 5. **Apri cartella foto** mostra le foto, in `<cartella foto>\<numero>\Lotto <n>\`. Nella cartella dell'asta ci sono anche
-   il PDF del catalogo, le correzioni, l'immagine della copertina (`…_all.jpg`) e il PDF unico (`…_all.pdf`) con catalogo,
-   correzioni e una pagina con tutti i lotti. Per quella pagina serve Edge o Chrome sul computer.
+   il PDF del catalogo, le correzioni, l'immagine della pagina del catalogo sul sito (`…_all.jpg`) e il PDF unico (`…_all.pdf`) con catalogo,
+   correzioni e una pagina con tutti i lotti. Per l'immagine e quella pagina serve Edge o Chrome sul computer.
 
 Usalo poco dopo la fine dell'asta: Tarisio toglie il catalogo dal sito dopo circa un mese (le aste T2 dopo circa 10 giorni).
 Gli indirizzi si trovano su tarisio.com, nel calendario delle aste (Auction calendar).

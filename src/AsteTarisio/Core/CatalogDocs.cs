@@ -57,7 +57,7 @@ namespace AsteTarisio.Core
             new string(name.Where(ch => Array.IndexOf(Path.GetInvalidFileNameChars(), ch) < 0).ToArray());
     }
 
-    /// <summary>Neither Edge nor Chrome is installed, so the catalog page can't be printed to PDF.</summary>
+    /// <summary>Neither Edge nor Chrome is installed, so the catalog page can't be photographed or printed to PDF.</summary>
     public class BrowserMissingException : Exception
     {
         public BrowserMissingException() : base("Neither Microsoft Edge nor Google Chrome was found") { }
@@ -66,8 +66,8 @@ namespace AsteTarisio.Core
     /// <summary>What the run needs from Windows and the browser to make the sale's documents.</summary>
     public interface IDocumentTools
     {
-        /// <summary>Saves the PDF's first page as a JPEG.</summary>
-        Task RenderCoverAsync(string pdfPath, string jpgPath, CancellationToken ct);
+        /// <summary>Opens a local HTML file and saves the top of the page as a JPEG; throws <see cref="BrowserMissingException"/> without a browser.</summary>
+        Task ScreenshotAsync(string htmlPath, string jpgPath, CancellationToken ct);
 
         /// <summary>Prints a local HTML file to PDF; throws <see cref="BrowserMissingException"/> without a browser.</summary>
         Task PrintToPdfAsync(string htmlPath, string pdfPath, CancellationToken ct);

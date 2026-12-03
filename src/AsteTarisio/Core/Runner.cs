@@ -56,6 +56,9 @@ namespace AsteTarisio.Core
         /// <summary>Where each sale's folder (photos and PDFs) goes.</summary>
         public string PhotoRoot { get; set; }
 
+        /// <summary>The local copy of the site's pages and styles, shared by all sales (styles are downloaded once).</summary>
+        public static string SiteCopyFolder(string baseDir) => Path.Combine(baseDir, "Risultati", "sito");
+
         public async Task<Catalog> LoadCatalogAsync(string input, CancellationToken ct)
         {
             if (!CatalogInput.TryParse(input, out int saleId, out bool? isT2))
@@ -234,7 +237,7 @@ namespace AsteTarisio.Core
         private static bool IsPdf(byte[] b) => b != null && b.Length > 4 && b[0] == '%' && b[1] == 'P' && b[2] == 'D' && b[3] == 'F';
 
         /// <summary>
-        /// Saves the site's catalogue and corrections PDFs in the sale folder, a picture of the catalogue's first page,
+        /// Saves the site's catalogue and corrections PDFs in the sale folder, a picture of the site's catalog page,
         /// and "…_all.pdf": catalogue + corrections + a printed page of every lot. Finished files are kept on later
         /// runs, except the printed page and joined PDF of a live sale, whose prices still change.
         /// Problems are reported in <see cref="RunResult.Skipped"/> and never stop the run.
@@ -264,22 +267,31 @@ namespace AsteTarisio.Core
                 }
             }
 
-            if (_docs == null || catalogPath == null || !File.Exists(catalogPath)) return;
+            if (_docs == null) return;
 
             string coverPath = Path.Combine(saleDir, names.CoverJpg);
-            if (!File.Exists(coverPath))
+            if (!File.Exists(coverPath) && !string.IsNullOrEmpty(c.PageHtml))
             {
-                report("Preparo l'immagine della copertina");
+                report("Fotografo la pagina del catalogo");
                 try
                 {
-                    await _docs.RenderCoverAsync(catalogPath, coverPath, ct).ConfigureAwait(false);
+                    string pageCopy = await CopySitePageAsync(c, catalogUrl, ct).ConfigureAwait(false);
+                    Directory.CreateDirectory(saleDir);
+                    await _docs.ScreenshotAsync(pageCopy, coverPath, ct).ConfigureAwait(false);
+                }
+                catch (BrowserMissingException)
+                {
+                    result.Skipped.Add("Immagine della pagina non creata: serve Edge o Chrome");
+                    Log.Write(_baseDir, "No browser for the page screenshot");
                 }
                 catch (Exception e) when (!(e is OperationCanceledException))
                 {
-                    result.Skipped.Add("Immagine della copertina non creata");
-                    Log.Write(_baseDir, "Cover failed: " + e);
+                    result.Skipped.Add("Immagine della pagina non creata");
+                    Log.Write(_baseDir, "Page screenshot failed: " + e);
                 }
             }
+
+            if (catalogPath == null || !File.Exists(catalogPath)) return;
 
             string allPath = Path.Combine(saleDir, names.AllPdf);
             if (File.Exists(allPath) && !c.IsActive) return;
@@ -320,6 +332,49 @@ namespace AsteTarisio.Core
                 result.Skipped.Add("PDF unito (" + names.AllPdf + ") non creato");
                 Log.Write(_baseDir, "Merge failed: " + e);
             }
+        }
+
+        /// <summary>
+        /// Writes the catalog page to the site copy folder with its styles, fonts and logos next to it, fetching only
+        /// what earlier runs haven't saved yet. Returns the page's path.
+        /// </summary>
+        private async Task<string> CopySitePageAsync(Catalog c, string catalogUrl, CancellationToken ct)
+        {
+            string root = SiteCopyFolder(_baseDir);
+            var page = SitePage.MakeLocal(c.PageHtml);
+            foreach (string asset in page.Assets)
+            {
+                string path = Path.Combine(root, SitePage.SafePath(asset));
+                if (File.Exists(path)) continue;
+                try
+                {
+                    byte[] bytes = await _http.GetBytesAsync("https://tarisio.com" + asset, catalogUrl, PaceKind.Lot, ct).ConfigureAwait(false);
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    if (asset.EndsWith(".css", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var css = SitePage.LocalCss(Utf8NoBom.GetString(bytes));
+                        foreach (string font in css.Assets)
+                        {
+                            string fontPath = Path.Combine(root, SitePage.SafePath(font));
+                            if (File.Exists(fontPath)) continue;
+                            byte[] fontBytes = await _http.GetBytesAsync("https://tarisio.com" + font, catalogUrl, PaceKind.Lot, ct).ConfigureAwait(false);
+                            Directory.CreateDirectory(Path.GetDirectoryName(fontPath));
+                            WriteBytesAtomic(fontPath, fontBytes);
+                        }
+                        bytes = Utf8NoBom.GetBytes(css.Css);
+                    }
+                    WriteBytesAtomic(path, bytes);
+                }
+                catch (Exception e) when (!(e is OperationCanceledException))
+                {
+                    // A missing logo or font only makes the picture plainer.
+                    Log.Write(_baseDir, "Site file " + asset + " not saved: " + e.Message);
+                }
+            }
+            Directory.CreateDirectory(root);
+            string htmlPath = Path.Combine(root, "catalogo-" + c.SaleId.ToString(CultureInfo.InvariantCulture) + ".html");
+            File.WriteAllText(htmlPath, page.Html, Utf8NoBom);
+            return htmlPath;
         }
 
         private static void WriteBytesAtomic(string path, byte[] bytes)
