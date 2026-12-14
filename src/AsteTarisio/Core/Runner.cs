@@ -114,7 +114,8 @@ namespace AsteTarisio.Core
             // Stage 1: lot data. Each lot's JSON is saved as it arrives so an interrupted run resumes;
             // a live auction is always fetched fresh because its prices still change.
             string dataDir = Path.Combine(_baseDir, "Risultati", sale, "dati");
-            Directory.CreateDirectory(dataDir);
+            // Live data is never kept: a later run after the close must fetch the final bids.
+            bool keepData = !c.IsActive && TryCreateFolder(dataDir);
             int refusedInARow = 0;
             try
             {
@@ -135,8 +136,7 @@ namespace AsteTarisio.Core
                         string json = await _http.GetStringAsync("https://tarisio.com/api/lot/" + sale + "/" + lot.Lot, catalogUrl, PaceKind.Lot, ct).ConfigureAwait(false);
                         details[lot.Lot] = LotParser.Parse(json);
                         refusedInARow = 0;
-                        // Live data is never kept: a later run after the close must fetch the final bids.
-                        if (!c.IsActive) WriteAtomic(savedPath, json);
+                        if (keepData) TrySaveData(savedPath, json);
                     }
                     catch (Exception e) when (!(e is OperationCanceledException))
                     {
@@ -300,12 +300,12 @@ namespace AsteTarisio.Core
             if (addendaPath != null && File.Exists(addendaPath)) parts.Add(addendaPath);
 
             string dataDir = Path.Combine(_baseDir, "Risultati", c.SaleId.ToString(CultureInfo.InvariantCulture));
-            Directory.CreateDirectory(dataDir);
             string htmlPath = Path.Combine(dataDir, "pagina-catalogo.html");
             string pagePdf = Path.Combine(dataDir, "pagina-catalogo.pdf");
             report("Stampo la pagina con tutti i lotti");
             try
             {
+                Directory.CreateDirectory(dataDir);
                 File.WriteAllText(htmlPath, PrintPage.Build(c), Utf8NoBom);
                 if (File.Exists(pagePdf)) File.Delete(pagePdf);
                 await _docs.PrintToPdfAsync(htmlPath, pagePdf, ct).ConfigureAwait(false);
@@ -410,11 +410,48 @@ namespace AsteTarisio.Core
         private void WriteTextFiles(Catalog c, Dictionary<int, LotDetail> details, RunResult result)
         {
             string dir = Path.Combine(_baseDir, "Risultati", c.SaleId.ToString(CultureInfo.InvariantCulture));
-            Directory.CreateDirectory(dir);
             result.ResultText = WikiFormatter.FormatResult(c, details);
-            result.ResultPath = Path.Combine(dir, "result.txt");
-            File.WriteAllText(result.ResultPath, result.ResultText, Utf8NoBom);
-            File.WriteAllText(Path.Combine(dir, "allret.txt"), WikiFormatter.FormatAllret(c, details), Utf8NoBom);
+            string allret = WikiFormatter.FormatAllret(c, details);
+            // The text is the point of the run: if Windows won't let us save it, it stays available to copy.
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string path = Path.Combine(dir, "result.txt");
+                File.WriteAllText(path, result.ResultText, Utf8NoBom);
+                File.WriteAllText(Path.Combine(dir, "allret.txt"), allret, Utf8NoBom);
+                result.ResultPath = path;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                result.Skipped.Add("Testo non salvato nella cartella " + dir + " (" + e.Message + "): usa «Copia testo» o «Salva testo…»");
+                Log.Write(_baseDir, "Result text not saved: " + e);
+            }
+        }
+
+        private bool TryCreateFolder(string dir)
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                return true;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Log.Write(_baseDir, "Folder " + dir + " not created: " + e.Message);
+                return false;
+            }
+        }
+
+        private void TrySaveData(string path, string json)
+        {
+            try
+            {
+                WriteAtomic(path, json);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Log.Write(_baseDir, "Lot data not saved " + path + ": " + e.Message);
+            }
         }
     }
 }

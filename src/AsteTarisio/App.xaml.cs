@@ -7,8 +7,13 @@ namespace AsteTarisio
 {
     public partial class App : Application
     {
+        /// <summary>Where Risultati, settings and photos live: next to the exe, or local app data if Windows refuses.</summary>
+        public static readonly string DataDir;
+
         static App()
         {
+            DataDir = DataFolder.Choose(AppDomain.CurrentDomain.BaseDirectory,
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
             AppDomain.CurrentDomain.AssemblyResolve += ResolveEmbedded;
         }
 
@@ -39,7 +44,7 @@ namespace AsteTarisio
 
         private void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)
         {
-            Log.Write(AppDomain.CurrentDomain.BaseDirectory, "Unhandled: " + e.Exception);
+            Log.Write(DataDir, "Unhandled: " + e.Exception);
             MessageBox.Show("Si è verificato un problema imprevisto. Il programma resta aperto: puoi riprovare.",
                 "Aste Tarisio", MessageBoxButton.OK, MessageBoxImage.Warning);
             e.Handled = true;

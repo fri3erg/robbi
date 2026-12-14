@@ -15,7 +15,7 @@ namespace AsteTarisio
 {
     public partial class MainWindow : Window
     {
-        private readonly string _baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        private readonly string _baseDir = App.DataDir;
         private readonly ObservableCollection<LotRow> _rows = new ObservableCollection<LotRow>();
         private readonly Runner _runner;
         private readonly AppSettings _settings;
@@ -36,7 +36,22 @@ namespace AsteTarisio
             ShowPhotoFolder();
             UpdateButtons();
             UrlBox.Focus();
+            if (!PathsEqual(_baseDir, AppDomain.CurrentDomain.BaseDirectory))
+            {
+                Log.Write(_baseDir, "Cannot write next to the exe (" + AppDomain.CurrentDomain.BaseDirectory + "); using " + _baseDir);
+                StatusText.Text = "Windows non mi lascia scrivere nella cartella del programma, quindi salvo i risultati in "
+                                  + Path.Combine(_baseDir, "Risultati") + ".";
+            }
         }
+
+        /// <summary>"Risultati\3254" when next to the exe, else the full path so Rob can find it.</summary>
+        private string ShortFolder(string dir) =>
+            PathsEqual(_baseDir, AppDomain.CurrentDomain.BaseDirectory) && dir.StartsWith(_baseDir, StringComparison.OrdinalIgnoreCase)
+                ? dir.Substring(_baseDir.Length).TrimStart('\\')
+                : dir;
+
+        private static bool PathsEqual(string a, string b) =>
+            string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
         private void ShowPhotoFolder()
         {
@@ -195,26 +210,29 @@ namespace AsteTarisio
             {
                 var result = await _runner.RunAsync(_catalog, ticked, progress, _cts.Token);
                 _resultText = result.ResultText;
-                string folder = Path.Combine("Risultati", _catalog.SaleId.ToString(CultureInfo.InvariantCulture));
+                // Where the text is: the sale folder, or only in the window when Windows refused to save it.
+                string where = result.ResultPath != null
+                    ? "è in " + ShortFolder(Path.GetDirectoryName(result.ResultPath))
+                    : "è pronto da copiare con «Copia testo» (non salvato su disco)";
                 string message;
                 if (result.SiteBlocked)
                 {
-                    message = "Il sito non risponde più e mi sono fermato per non disturbarlo. Il testo raccolto finora è in "
-                              + folder + ". Riprova più tardi con «Avvia»: riprendo da dove mi sono fermato.";
+                    message = "Il sito non risponde più e mi sono fermato per non disturbarlo. Il testo raccolto finora "
+                              + where + ". Riprova più tardi con «Avvia»: riprendo da dove mi sono fermato.";
                 }
                 else if (result.Cancelled)
                 {
-                    message = "Fermato. Il testo raccolto finora è in " + folder + ". " + result.PhotosSaved + " foto salvate.";
+                    message = "Fermato. Il testo raccolto finora " + where + ". " + result.PhotosSaved + " foto salvate.";
                 }
                 else
                 {
                     Loader.Progress = 1;
                     PercentText.Text = "100%";
-                    message = "Fatto! Testo salvato in " + folder + ". " + result.PhotosSaved + " foto salvate.";
+                    message = "Fatto! Il testo " + where + ". " + result.PhotosSaved + " foto salvate.";
                 }
                 if (result.Skipped.Count > 0)
                 {
-                    message += "\nNon sono riuscito a scaricare: " + string.Join("; ", result.Skipped.Take(10))
+                    message += "\nNon sono riuscito a fare: " + string.Join("; ", result.Skipped.Take(10))
                                + (result.Skipped.Count > 10 ? " e altri " + (result.Skipped.Count - 10) + "." : ".")
                                + " Puoi premere di nuovo «Avvia» più tardi: le foto già salvate non vengono riscaricate.";
                 }
@@ -224,7 +242,8 @@ namespace AsteTarisio
             catch (Exception ex)
             {
                 Log.Write(_baseDir, "Run failed: " + ex);
-                StatusText.Text = "Qualcosa è andato storto. Riprova tra qualche minuto.";
+                StatusText.Text = "Qualcosa è andato storto (" + ex.Message + "). Riprova tra qualche minuto. "
+                                  + "Se si ripete, manda il file " + Path.Combine(_baseDir, "Risultati", "log.txt") + ".";
             }
             finally
             {

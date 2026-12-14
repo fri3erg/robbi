@@ -129,6 +129,23 @@ namespace AsteTarisio.Tests
         }
 
         [Fact]
+        public async Task Run_KeepsTheTextWhenTheFolderCannotBeWritten()
+        {
+            // A file where the sale folder should be: Windows refuses to create the folder, as on Rob's PC.
+            Directory.CreateDirectory(Path.Combine(_dir, "Risultati"));
+            File.WriteAllText(Path.Combine(_dir, "Risultati", "3240"), "");
+
+            var progress = new List<RunStatus>();
+            var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), new SyncProgress(progress), CancellationToken.None);
+
+            Assert.StartsWith("=====e2026OctLondon=====\n", result.ResultText);
+            Assert.Contains("*1 ", result.ResultText);
+            Assert.Null(result.ResultPath);
+            Assert.Contains(result.Skipped, s => s.StartsWith("Testo non salvato nella cartella"));
+            Assert.Contains(progress, p => p.ResultText == result.ResultText);
+        }
+
+        [Fact]
         public async Task Run_DownloadsOnlyTickedLots()
         {
             var progress = new List<RunStatus>();
