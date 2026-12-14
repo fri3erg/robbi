@@ -182,7 +182,7 @@ namespace AsteTarisio.Core
             var targets = new List<(int Lot, PhotoTarget Target)>();
             foreach (var lot in ticked)
                 if (details.TryGetValue(lot.Lot, out LotDetail d))
-                    targets.AddRange(PhotoTargets.For(PhotoRoot, c.SaleId, lot.Lot, d).Select(t => (lot.Lot, t)));
+                    targets.AddRange(PhotoTargets.For(PhotoRoot, c, lot.Lot, d).Select(t => (lot.Lot, t)));
             total = lots.Count + targets.Count;
 
             try
@@ -244,7 +244,7 @@ namespace AsteTarisio.Core
         /// </summary>
         private async Task MakeDocumentsAsync(Catalog c, string catalogUrl, RunResult result, Action<string> report, CancellationToken ct)
         {
-            string saleDir = PhotoTargets.SaleFolder(PhotoRoot, c.SaleId);
+            string saleDir = PhotoTargets.SaleFolder(PhotoRoot, c);
             var names = CatalogDocs.Names(c);
             string catalogPath = names.CatalogPdf == null ? null : Path.Combine(saleDir, names.CatalogPdf);
             string addendaPath = names.AddendaPdf == null ? null : Path.Combine(saleDir, names.AddendaPdf);
@@ -301,11 +301,12 @@ namespace AsteTarisio.Core
 
             string dataDir = Path.Combine(_baseDir, "Risultati", c.SaleId.ToString(CultureInfo.InvariantCulture));
             string htmlPath = Path.Combine(dataDir, "pagina-catalogo.html");
-            string pagePdf = Path.Combine(dataDir, "pagina-catalogo.pdf");
+            string pagePdf = Path.Combine(saleDir, names.ResultsPdf);
             report("Stampo la pagina con tutti i lotti");
             try
             {
                 Directory.CreateDirectory(dataDir);
+                Directory.CreateDirectory(saleDir);
                 File.WriteAllText(htmlPath, PrintPage.Build(c), Utf8NoBom);
                 if (File.Exists(pagePdf)) File.Delete(pagePdf);
                 await _docs.PrintToPdfAsync(htmlPath, pagePdf, ct).ConfigureAwait(false);

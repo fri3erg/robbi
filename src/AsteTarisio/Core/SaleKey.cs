@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace AsteTarisio.Core
 {
@@ -24,8 +25,18 @@ namespace AsteTarisio.Core
         /// <summary>"Berlin", "NewYork".</summary>
         public string CityJoined { get; private set; } = "";
 
-        /// <summary>"Tarisio/Tarisio/2026/MayBer", "Tarisio/T2/2026/NovBer".</summary>
+        /// <summary>"Tarisio/Tarisio/2026/MayBer"; T2 sales "Tarisio/Tarisio/2026/DecT2".</summary>
         public string WikiPage { get; private set; } = "";
+
+        /// <summary>"e2026MayBerlin"; T2 sales "e2026DecT2NY", "e2026NovT2Berlin".</summary>
+        public string Heading { get; private set; } = "";
+
+        /// <summary>"New York" → "NY" (initials of a city of several words), "Berlin" → "Berlin".</summary>
+        private static string CityShort(string city)
+        {
+            var words = (city ?? "").Split(new[] { ' ', '-' }, StringSplitOptions.RemoveEmptyEntries);
+            return words.Length > 1 ? string.Concat(words.Select(w => char.ToUpperInvariant(w[0]))) : string.Concat(words);
+        }
 
         public static SaleKey For(Catalog c)
         {
@@ -41,7 +52,8 @@ namespace AsteTarisio.Core
             }
             key.CityJoined = (c.City ?? "").Replace(" ", "");
             string city3 = key.CityJoined.Length > 3 ? key.CityJoined.Substring(0, 3) : key.CityJoined;
-            key.WikiPage = "Tarisio/" + (c.IsT2 ? "T2" : "Tarisio") + "/" + key.Year + "/" + key.Month + city3;
+            key.WikiPage = "Tarisio/Tarisio/" + key.Year + "/" + key.Month + (c.IsT2 ? "T2" : city3);
+            key.Heading = "e" + key.Year + key.Month + (c.IsT2 ? "T2" + CityShort(c.City) : key.CityJoined);
             return key;
         }
 

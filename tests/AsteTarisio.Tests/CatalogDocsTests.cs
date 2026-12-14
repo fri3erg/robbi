@@ -16,6 +16,17 @@ namespace AsteTarisio.Tests
             Assert.Equal("tarisio_october_2026_london_corrections.pdf", n.AddendaPdf);
             Assert.Equal("tarisio_october_2026_london_all.pdf", n.AllPdf);
             Assert.Equal("tarisio_october_2026_london_all.jpg", n.CoverJpg);
+            Assert.Equal("tarisio_october_2026_london_results.pdf", n.ResultsPdf);
+        }
+
+        [Fact]
+        public void SaleFolderName_TarisioThenSale()
+        {
+            Assert.Equal("Tarisio October 2026 London", CatalogDocs.SaleFolderName(new Catalog { SaleId = 3240, SaleName = "October 2026", City = "London" }));
+            Assert.Equal("Tarisio T2 December 2026 New York",
+                CatalogDocs.SaleFolderName(new Catalog { SaleId = 3254, IsT2 = true, SaleName = "December 2026", City = "New York" }));
+            Assert.Equal("Tarisio 3300", CatalogDocs.SaleFolderName(new Catalog { SaleId = 3300 }));
+            Assert.Equal("Tarisio May 2027 St Louis", CatalogDocs.SaleFolderName(new Catalog { SaleName = "May 2027", City = "St: Louis?" }));
         }
 
         [Fact]

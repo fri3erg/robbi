@@ -157,6 +157,7 @@ namespace AsteTarisio.Tests
         {
             var catalog = CatalogParser.Parse(TestFiles.Read("catalog-3240.html"));
             Assert.Equal(
+                "back: [[Tarisio/Tarisio1]]<br>\n" +
                 "=====e2026OctLondon=====\n" +
                 "https://tarisio.com/auctions/catalog/3240\n" +
                 "\n" +
@@ -168,8 +169,7 @@ namespace AsteTarisio.Tests
                 "\n" +
                 "[[Image:tarisio_october_2026_london_all.jpg|||38px|]] [[Media:tarisio_october_2026_london_all.pdf]]\n" +
                 "\n" +
-                "October 2026 London Fine Instruments & Bows\n" +
-                "https://tarisio.com/auctions/catalog/3240\n",
+                "October 2026 London Fine Instruments & Bows https://tarisio.com/auctions/catalog/3240<br>\n",
                 WikiFormatter.FormatHeader(catalog));
         }
 
@@ -178,10 +178,11 @@ namespace AsteTarisio.Tests
         {
             var catalog = CatalogParser.Parse(TestFiles.Read("catalog-3247-t2.html"));
             Assert.Equal(
-                "=====e2026NovBerlinT2=====\n" +
+                "back: [[Tarisio/Tarisio1]]<br>\n" +
+                "=====e2026NovT2Berlin=====\n" +
                 "https://tarisio.com/auctions/catalog-t2/3247\n" +
                 "\n" +
-                "Berlin 2026 (NOV 17 - NOV 27): \"T2 November 2026 Berlin\".  [[Tarisio/T2/2026/NovBer|Lots 1 to 146]].\n" +
+                "Berlin 2026 (NOV 17 - NOV 27): \"T2 November 2026 Berlin\".  [[Tarisio/Tarisio/2026/NovT2|Lots 1 to 146]].\n" +
                 "Retrieved PDFs: [[Image:november_2026_t2_berlin.pdf]] <BR>\n" +
                 "Sale 3247 - November 17 - November 27: https://images.tarisio.com/catalogs/november_2026_t2_berlin.pdf\n" +
                 "\n" +
@@ -189,8 +190,7 @@ namespace AsteTarisio.Tests
                 "\n" +
                 "[[Image:november_2026_t2_berlin_all.jpg|||38px|]] [[Media:november_2026_t2_berlin_all.pdf]]\n" +
                 "\n" +
-                "T2 November 2026 Berlin\n" +
-                "https://tarisio.com/auctions/catalog-t2/3247\n",
+                "T2 November 2026 Berlin https://tarisio.com/auctions/catalog-t2/3247<br>\n",
                 WikiFormatter.FormatHeader(catalog));
         }
 
@@ -204,10 +204,25 @@ namespace AsteTarisio.Tests
                 Lots = { new CatalogLot { Lot = 1 }, new CatalogLot { Lot = 166 } },
             };
             string header = WikiFormatter.FormatHeader(c);
-            Assert.StartsWith("=====e2027MayNewYork=====\n", header);
+            Assert.StartsWith("back: [[Tarisio/Tarisio1]]<br>\n=====e2027MayNewYork=====\n", header);
             Assert.Contains("New York 2027 (APR 28 - MAY 8): \"May 2027 New York Fine Instruments & Bows\".  [[Tarisio/Tarisio/2027/MayNew|Lots 1 to 166]].\n", header);
             Assert.Contains("Retrieved PDFs: <BR>\nSale 3300 - April 28 - May 8:\n", header);
             Assert.Contains("[[Image:tarisio_may_2027_new_york_all.jpg|||38px|]] [[Media:tarisio_may_2027_new_york_all.pdf]]\n", header);
+        }
+
+        [Fact]
+        public void FormatHeader_T2_CityInitialsAndT2Page()
+        {
+            var c = new Catalog
+            {
+                SaleId = 3254, IsT2 = true, Title = "T2 December 2026 New York", SaleName = "December 2026", City = "New York",
+                StartDate = new DateTime(2026, 12, 1, 11, 0, 0), EndDate = new DateTime(2026, 12, 11, 23, 59, 0),
+                Lots = { new CatalogLot { Lot = 1 }, new CatalogLot { Lot = 218 } },
+            };
+            string header = WikiFormatter.FormatHeader(c);
+            Assert.StartsWith("back: [[Tarisio/Tarisio1]]<br>\n=====e2026DecT2NY=====\n", header);
+            Assert.Contains("[[Tarisio/Tarisio/2026/DecT2|Lots 1 to 218]]", header);
+            Assert.EndsWith("\nT2 December 2026 New York https://tarisio.com/auctions/catalog-t2/3254<br>\n", header);
         }
 
         [Fact]
@@ -229,8 +244,8 @@ namespace AsteTarisio.Tests
                 [21] = LotParser.Parse(TestFiles.Read("lot-3240-21.json")),
             };
             string text = WikiFormatter.FormatResult(catalog, details);
-            Assert.StartsWith("=====e2026OctLondon=====\n", text);
-            Assert.Contains("\nOctober 2026 London Fine Instruments & Bows\nhttps://tarisio.com/auctions/catalog/3240\n*1 ", text);
+            Assert.StartsWith("back: [[Tarisio/Tarisio1]]<br>\n=====e2026OctLondon=====\n", text);
+            Assert.Contains("\nOctober 2026 London Fine Instruments & Bows https://tarisio.com/auctions/catalog/3240<br>\n*1 ", text);
             Assert.EndsWith(
                 "[[Category:Ref]]\n[[Category:Auction_catalogues]]\n[[Category:Ref about Internet Auctions]]\n[[Category:Tarisio_catalogues]]\n",
                 text);

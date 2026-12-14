@@ -73,9 +73,10 @@ namespace AsteTarisio.Tests
         public void PhotoTargets_Paths()
         {
             var d = new LotDetail { Id = 135450, Photos = { new Photo { Filename = "l135450fb.jpg", Src = "/photos/135/135450/l135450fb.jpg", ImgId = 7, Width = 2500, Height = 2000 } } };
-            var t = PhotoTargets.For(@"C:\foto", 3240, 2, d);
+            var c = new Catalog { SaleId = 3240, SaleName = "October 2026", City = "London" };
+            var t = PhotoTargets.For(@"C:\foto", c, 2, d);
             Assert.Single(t);
-            Assert.Equal(Path.Combine(@"C:\foto", "3240", "Lotto 2", "l135450fb.jpg"), t[0].FilePath);
+            Assert.Equal(Path.Combine(@"C:\foto", "Tarisio October 2026 London", "Lotto 2", "l135450fb.jpg"), t[0].FilePath);
             Assert.Equal(ImageUrls.ForPhoto(135450, d.Photos[0]), t[0].Url);
         }
 

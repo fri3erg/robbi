@@ -63,7 +63,7 @@ namespace AsteTarisio.Tests
             c.City = "Berlin";
             var doc = XDocument.Parse(WikiXml.Build(c, "x", When));
             var titles = doc.Root.Elements(Mw + "page").Select(p => (string)p.Element(Mw + "title")).ToArray();
-            Assert.Equal("Tarisio/T2/2026/NovBer", titles[0]);
+            Assert.Equal("Tarisio/Tarisio/2026/NovT2", titles[0]);
             Assert.Equal("Category:T2 catalogues", titles.Last());
         }
 

@@ -18,8 +18,11 @@ namespace AsteTarisio.Core
         /// <summary>Catalogue + corrections + printed catalog page, joined: "…_all.pdf".</summary>
         public string AllPdf { get; set; }
 
-        /// <summary>Picture of the catalogue's first page: "…_all.jpg".</summary>
+        /// <summary>Picture of the site's catalog page: "…_all.jpg".</summary>
         public string CoverJpg { get; set; }
+
+        /// <summary>The printed page of every lot with prices and pictures: "…_results.pdf".</summary>
+        public string ResultsPdf { get; set; }
     }
 
     public static class CatalogDocs
@@ -30,7 +33,21 @@ namespace AsteTarisio.Core
             string stem = names.CatalogPdf != null ? names.CatalogPdf.Substring(0, names.CatalogPdf.Length - 4) : FallbackStem(c);
             names.AllPdf = stem + "_all.pdf";
             names.CoverJpg = stem + "_all.jpg";
+            names.ResultsPdf = stem + "_results.pdf";
             return names;
+        }
+
+        /// <summary>
+        /// The sale's folder inside the photo folder: "Tarisio October 2026 London", "Tarisio T2 December 2026 New York";
+        /// "Tarisio 3300" when the sale has no name.
+        /// </summary>
+        public static string SaleFolderName(Catalog c)
+        {
+            string sale = string.Join(" ", new[] { c.IsT2 ? "T2" : null, c.SaleName, c.City }
+                .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()));
+            if (string.IsNullOrWhiteSpace(c.SaleName)) sale = c.SaleId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string name = Safe("Tarisio " + sale);
+            return string.Join(" ", name.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)).TrimEnd('.');
         }
 
         /// <summary>The site's own naming: "tarisio_may_2026_berlin", T2 "may_2026_t2_berlin".</summary>

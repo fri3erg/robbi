@@ -12,18 +12,18 @@ namespace AsteTarisio.Core
 
     public static class PhotoTargets
     {
-        /// <summary>{photo folder}\{sale}: the sale's lot folders and its PDFs.</summary>
-        public static string SaleFolder(string photoRoot, int saleId) =>
-            Path.Combine(photoRoot, saleId.ToString(CultureInfo.InvariantCulture));
+        /// <summary>{photo folder}\Tarisio {sale}: the sale's lot folders and its PDFs.</summary>
+        public static string SaleFolder(string photoRoot, Catalog c) =>
+            Path.Combine(photoRoot, CatalogDocs.SaleFolderName(c));
 
-        public static string LotFolder(string photoRoot, int saleId, int lot) =>
-            Path.Combine(SaleFolder(photoRoot, saleId), "Lotto " + lot.ToString(CultureInfo.InvariantCulture));
+        public static string LotFolder(string photoRoot, Catalog c, int lot) =>
+            Path.Combine(SaleFolder(photoRoot, c), "Lotto " + lot.ToString(CultureInfo.InvariantCulture));
 
-        /// <summary>One file per photo: {photo folder}\{sale}\Lotto {lot}\{file name on the site}.</summary>
-        public static List<PhotoTarget> For(string photoRoot, int saleId, int lot, LotDetail d)
+        /// <summary>One file per photo: {photo folder}\Tarisio {sale}\Lotto {lot}\{file name on the site}.</summary>
+        public static List<PhotoTarget> For(string photoRoot, Catalog c, int lot, LotDetail d)
         {
             var result = new List<PhotoTarget>();
-            string folder = LotFolder(photoRoot, saleId, lot);
+            string folder = LotFolder(photoRoot, c, lot);
             foreach (var p in d.Photos)
             {
                 if (string.IsNullOrEmpty(p.Filename) || string.IsNullOrEmpty(p.Src) || p.Width <= 0) continue;

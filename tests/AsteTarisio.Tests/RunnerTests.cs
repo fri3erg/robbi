@@ -121,11 +121,11 @@ namespace AsteTarisio.Tests
             string path = Path.Combine(_dir, "Risultati", "3240", "result.txt");
             Assert.Equal(path, result.ResultPath);
             byte[] bytes = File.ReadAllBytes(path);
-            Assert.Equal((byte)'=', bytes[0]); // no BOM
+            Assert.Equal((byte)'b', bytes[0]); // no BOM
             Assert.Equal(result.ResultText, File.ReadAllText(path));
-            Assert.StartsWith("=====e2026OctLondon=====\n", result.ResultText);
+            Assert.StartsWith("back: [[Tarisio/Tarisio1]]<br>\n=====e2026OctLondon=====\n", result.ResultText);
             Assert.True(File.Exists(Path.Combine(_dir, "Risultati", "3240", "allret.txt")));
-            Assert.Empty(Directory.GetDirectories(Path.Combine(_dir, "Foto", "3240")));
+            Assert.Empty(Directory.GetDirectories(Path.Combine(_dir, "Foto", "Tarisio October 2026 London")));
         }
 
         [Fact]
@@ -138,7 +138,7 @@ namespace AsteTarisio.Tests
             var progress = new List<RunStatus>();
             var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int>(), new SyncProgress(progress), CancellationToken.None);
 
-            Assert.StartsWith("=====e2026OctLondon=====\n", result.ResultText);
+            Assert.StartsWith("back: [[Tarisio/Tarisio1]]<br>\n=====e2026OctLondon=====\n", result.ResultText);
             Assert.Contains("*1 ", result.ResultText);
             Assert.Null(result.ResultPath);
             Assert.Contains(result.Skipped, s => s.StartsWith("Testo non salvato nella cartella"));
@@ -150,9 +150,9 @@ namespace AsteTarisio.Tests
         {
             var progress = new List<RunStatus>();
             var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int> { 2 }, new SyncProgress(progress), CancellationToken.None);
-            string lotDir = Path.Combine(_dir, "Foto", "3240", "Lotto 2");
+            string lotDir = Path.Combine(_dir, "Foto", "Tarisio October 2026 London", "Lotto 2");
             Assert.Equal(PhotoCount(2), Directory.GetFiles(lotDir).Length);
-            Assert.Single(Directory.GetDirectories(Path.Combine(_dir, "Foto", "3240")));
+            Assert.Single(Directory.GetDirectories(Path.Combine(_dir, "Foto", "Tarisio October 2026 London")));
             Assert.Equal(PhotoCount(2), result.PhotosSaved);
             Assert.Empty(Directory.GetFiles(lotDir, "*.part"));
             Assert.Equal(1.0, progress.Last().Fraction, 3);
@@ -174,7 +174,7 @@ namespace AsteTarisio.Tests
         public async Task Run_SkipsExistingPhotos()
         {
             var detail = LotParser.Parse(TestFiles.Read("lot-3240-2.json"));
-            var first = PhotoTargets.For(Path.Combine(_dir, "Foto"), 3240, 2, detail)[0];
+            var first = PhotoTargets.For(Path.Combine(_dir, "Foto"), ThreeLots(), 2, detail)[0];
             Directory.CreateDirectory(Path.GetDirectoryName(first.FilePath));
             File.WriteAllBytes(first.FilePath, new byte[] { 9 });
 
@@ -287,8 +287,8 @@ namespace AsteTarisio.Tests
             _imagesAreHtml = true;
             var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int> { 2 }, null, CancellationToken.None);
             Assert.Equal(0, result.PhotosSaved);
-            Assert.False(Directory.Exists(Path.Combine(_dir, "Foto", "3240", "Lotto 2"))
-                         && Directory.GetFiles(Path.Combine(_dir, "Foto", "3240", "Lotto 2")).Length > 0);
+            Assert.False(Directory.Exists(Path.Combine(_dir, "Foto", "Tarisio October 2026 London", "Lotto 2"))
+                         && Directory.GetFiles(Path.Combine(_dir, "Foto", "Tarisio October 2026 London", "Lotto 2")).Length > 0);
             Assert.Contains(result.Skipped, s => s.StartsWith("Lotto 2: foto"));
         }
 
@@ -340,14 +340,14 @@ namespace AsteTarisio.Tests
             var c = CatalogParser.Parse(TestFiles.Read("catalog-3247-t2.html"));
             c.Lots = c.Lots.Where(l => l.Lot == 1).ToList();
             var result = await MakeRunner().RunAsync(c, new HashSet<int>(), null, CancellationToken.None);
-            Assert.Contains("\nT2 November 2026 Berlin\nhttps://tarisio.com/auctions/catalog-t2/3247\n*1 ", result.ResultText);
+            Assert.Contains("\nT2 November 2026 Berlin https://tarisio.com/auctions/catalog-t2/3247<br>\n*1 ", result.ResultText);
             Assert.Contains("129534\t129/129534/ photo-452731-1920-462d4a8b.jpg;<br>", result.ResultText);
             Assert.Empty(result.Skipped);
             var api = _handler.Requests.Single(r => r.RequestUri.ToString() == "https://tarisio.com/api/lot/3247/1");
             Assert.Equal("https://tarisio.com/auctions/catalog-t2/3247", api.Headers.Referrer.ToString());
         }
 
-        private string SaleFolder => Path.Combine(_dir, "Foto", "3240");
+        private string SaleFolder => Path.Combine(_dir, "Foto", "Tarisio October 2026 London");
         private string CatalogPdf => Path.Combine(SaleFolder, "tarisio_october_2026_london.pdf");
         private string CorrectionsPdf => Path.Combine(SaleFolder, "tarisio_october_2026_london_corrections.pdf");
 
@@ -365,6 +365,8 @@ namespace AsteTarisio.Tests
             Assert.NotEmpty(Directory.GetFiles(Path.Combine(sito, "_next", "static", "css")));
             Assert.Contains("url(../../../_next/static/media/f.woff2)", File.ReadAllText(Directory.GetFiles(Path.Combine(sito, "_next", "static", "css"))[0]));
             Assert.True(File.Exists(Path.Combine(sito, "_next", "static", "media", "f.woff2")));
+            // The printed page of every lot is also kept on its own in the sale folder.
+            Assert.Equal(Path.Combine(SaleFolder, "tarisio_october_2026_london_results.pdf"), _docs.PrintedPdf);
             Assert.Equal(new[] { CatalogPdf, CorrectionsPdf, _docs.PrintedPdf }, _docs.MergedParts);
             Assert.Equal(Path.Combine(SaleFolder, "tarisio_october_2026_london_all.pdf"), _docs.MergedInto);
             Assert.Contains("<div class=\"lot\">", File.ReadAllText(_docs.PrintedHtml));
@@ -436,8 +438,8 @@ namespace AsteTarisio.Tests
             var runner = MakeRunner();
             runner.PhotoRoot = chosen;
             await runner.RunAsync(ThreeLots(), new HashSet<int> { 2 }, null, CancellationToken.None);
-            Assert.Equal(PhotoCount(2), Directory.GetFiles(Path.Combine(chosen, "3240", "Lotto 2")).Length);
-            Assert.True(File.Exists(Path.Combine(chosen, "3240", "tarisio_october_2026_london.pdf")));
+            Assert.Equal(PhotoCount(2), Directory.GetFiles(Path.Combine(chosen, "Tarisio October 2026 London", "Lotto 2")).Length);
+            Assert.True(File.Exists(Path.Combine(chosen, "Tarisio October 2026 London", "tarisio_october_2026_london.pdf")));
             Assert.False(Directory.Exists(Path.Combine(_dir, "Foto")));
         }
 

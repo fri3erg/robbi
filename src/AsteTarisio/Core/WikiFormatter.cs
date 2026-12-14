@@ -160,7 +160,8 @@ namespace AsteTarisio.Core
             var key = SaleKey.For(c);
             var names = CatalogDocs.Names(c);
             var sb = new StringBuilder();
-            sb.Append("=====e").Append(key.Year).Append(key.Month).Append(key.CityJoined).Append(c.IsT2 ? "T2" : "").Append("=====\n");
+            sb.Append("back: [[Tarisio/Tarisio1]]<br>\n");
+            sb.Append("=====").Append(key.Heading).Append("=====\n");
             sb.Append(c.Url).Append("\n\n");
 
             sb.Append(c.City ?? "").Append(' ').Append(key.Year);
@@ -185,7 +186,7 @@ namespace AsteTarisio.Core
 
             sb.Append("{{L|RL|pdf}}\n\n");
             sb.Append("[[Image:").Append(names.CoverJpg).Append("|||38px|]] [[Media:").Append(names.AllPdf).Append("]]\n\n");
-            sb.Append(c.Title).Append('\n').Append(c.Url).Append('\n');
+            sb.Append(c.Title).Append(' ').Append(c.Url).Append("<br>\n");
             return sb.ToString();
         }
 
