@@ -19,7 +19,7 @@ namespace AsteTarisio.Core
         public static string LotFolder(string photoRoot, Catalog c, int lot) =>
             Path.Combine(SaleFolder(photoRoot, c), "Lotto " + lot.ToString(CultureInfo.InvariantCulture));
 
-        /// <summary>One file per photo: {photo folder}\Tarisio {sale}\Lotto {lot}\{file name on the site}.</summary>
+        /// <summary>One file per photo and per certificate: {photo folder}\Tarisio {sale}\Lotto {lot}\{file name on the site}.</summary>
         public static List<PhotoTarget> For(string photoRoot, Catalog c, int lot, LotDetail d)
         {
             var result = new List<PhotoTarget>();
@@ -29,6 +29,9 @@ namespace AsteTarisio.Core
                 if (string.IsNullOrEmpty(p.Filename) || string.IsNullOrEmpty(p.Src) || p.Width <= 0) continue;
                 result.Add(new PhotoTarget { Url = ImageUrls.ForPhoto(d.Id, p), FilePath = Path.Combine(folder, Path.GetFileName(p.Filename)) });
             }
+            // Certificates and letters go in the same folder: Rob wants every document of a lot he ticks.
+            foreach (var doc in d.Documents)
+                result.Add(new PhotoTarget { Url = doc.Src, FilePath = Path.Combine(folder, doc.File) });
             return result;
         }
     }

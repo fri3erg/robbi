@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using AsteTarisio.Core;
 using Xunit;
 
@@ -67,6 +68,37 @@ namespace AsteTarisio.Tests
         public void Slug(string part, string expected)
         {
             Assert.Equal(expected, ImageUrls.Slug(part));
+        }
+
+        [Fact]
+        public void LotParser_ReadsCertificates()
+        {
+            var d = LotParser.Parse(TestFiles.Read("lot-3240-21.json"));
+            Assert.Equal(new[] { "136890_Millant_lettercert_redacted.jpg", "136890_PFCert.jpg" }, d.Documents.Select(x => x.File).ToArray());
+            Assert.All(d.Documents, x => Assert.StartsWith("https://images.tarisio.com/certs/136/136890/", x.Src));
+        }
+
+        [Fact]
+        public void PhotoTargets_IncludeCertificatesInTheLotFolder()
+        {
+            var d = LotParser.Parse(TestFiles.Read("lot-3240-21.json"));
+            var c = new Catalog { SaleId = 3240, SaleName = "October 2026", City = "London" };
+            var t = PhotoTargets.For(@"C:\foto", c, 21, d);
+            Assert.Equal(d.Photos.Count + 2, t.Count);
+            var cert = t.Single(x => x.FilePath.EndsWith("136890_PFCert.jpg"));
+            Assert.Equal(Path.Combine(@"C:\foto", "Tarisio October 2026 London", "Lotto 21", "136890_PFCert.jpg"), cert.FilePath);
+            Assert.Equal(d.Documents[1].Src, cert.Url);
+        }
+
+        [Fact]
+        public void LotParser_IgnoresCertificatesOffTheSite()
+        {
+            var d = LotParser.Parse("{\"lot\":{\"id\":1},\"certImages\":{\"images\":[" +
+                "{\"file\":\"a.jpg\",\"src\":\"http://images.tarisio.com/a.jpg\"}," +
+                "{\"file\":\"b.jpg\",\"src\":\"https://evil.example/b.jpg\"}," +
+                "{\"file\":\"..\\\\c.jpg\",\"src\":\"https://images.tarisio.com/c.jpg\"}]}}");
+            Assert.Single(d.Documents);
+            Assert.Equal("c.jpg", d.Documents[0].File); // no folder tricks in the name
         }
 
         [Fact]

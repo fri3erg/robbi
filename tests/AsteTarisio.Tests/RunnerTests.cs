@@ -159,6 +159,17 @@ namespace AsteTarisio.Tests
         }
 
         [Fact]
+        public async Task Run_SavesTheCertificatesOfTickedLots()
+        {
+            var result = await MakeRunner().RunAsync(ThreeLots(), new HashSet<int> { 21 }, null, CancellationToken.None);
+            string lotDir = Path.Combine(_dir, "Foto", "Tarisio October 2026 London", "Lotto 21");
+            Assert.True(File.Exists(Path.Combine(lotDir, "136890_PFCert.jpg")));
+            Assert.True(File.Exists(Path.Combine(lotDir, "136890_Millant_lettercert_redacted.jpg")));
+            Assert.Equal(PhotoCount(21) + 2, Directory.GetFiles(lotDir).Length);
+            Assert.Empty(result.Skipped);
+        }
+
+        [Fact]
         public async Task Run_ReportsTextReadyBeforeFirstPhoto()
         {
             var progress = new List<RunStatus>();

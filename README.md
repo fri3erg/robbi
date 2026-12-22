@@ -8,7 +8,7 @@ Programmino per raccogliere le offerte e le fotografie dei lotti di un catalogo 
    Con **Cartella foto…** scegli dove salvare foto e PDF (il programma se lo ricorda).
 4. Premi **Copia testo** e incollalo nel wiki, oppure **Salva testo…** per un file .txt e **Salva XML…** per il file
    da importare nel wiki. Il testo è anche in `Risultati\<numero>\result.txt`.
-5. **Apri cartella foto** mostra le foto, in `<cartella foto>\Tarisio <asta>\Lotto <n>\` (per esempio `Tarisio T2 December 2026 New York`). Nella cartella dell'asta ci sono anche
+5. **Apri cartella foto** mostra le foto e i certificati dei lotti spuntati, in `<cartella foto>\Tarisio <asta>\Lotto <n>\` (per esempio `Tarisio T2 December 2026 New York`). Nella cartella dell'asta ci sono anche
    il PDF del catalogo, le correzioni, l'immagine della pagina del catalogo sul sito (`…_all.jpg`) la pagina con tutti i lotti, prezzi e immagini (`…_results.pdf`) e il PDF unico (`…_all.pdf`) con catalogo,
    correzioni e una pagina con tutti i lotti. Per l'immagine e quella pagina serve Edge o Chrome sul computer.
 

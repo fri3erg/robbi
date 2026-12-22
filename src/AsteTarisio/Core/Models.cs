@@ -68,6 +68,18 @@ namespace AsteTarisio.Core
         public int Id { get; set; }
         public List<Photo> Photos { get; set; } = new List<Photo>();
         public List<Bid> Bids { get; set; } = new List<Bid>();
+
+        /// <summary>Certificates and letters shown with the lot, saved next to its photos.</summary>
+        public List<LotDocument> Documents { get; set; } = new List<LotDocument>();
+    }
+
+    public class LotDocument
+    {
+        /// <summary>The site's file name, e.g. "136922_Gadda_cert.jpg".</summary>
+        public string File { get; set; }
+
+        /// <summary>Full-size image on images.tarisio.com (a signed link that expires a few days after the sale goes offline).</summary>
+        public string Src { get; set; }
     }
 
     public class Photo

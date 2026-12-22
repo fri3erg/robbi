@@ -24,6 +24,13 @@ namespace AsteTarisio.Core
                 });
             }
 
+            foreach (var doc in root.Obj("certImages").Arr("images"))
+            {
+                string src = CatalogInput.TrustedSiteUrl(doc.Str("src"));
+                string file = SafeName(doc.Str("file"));
+                if (src != null && file != null) detail.Documents.Add(new LotDocument { File = file, Src = src });
+            }
+
             foreach (var b in root.Arr("bids"))
             {
                 detail.Bids.Add(new Bid
@@ -34,6 +41,16 @@ namespace AsteTarisio.Core
                 });
             }
             return detail;
+        }
+
+        /// <summary>The bare file name, without any folder part or characters Windows refuses; null if nothing is left.</summary>
+        private static string SafeName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return null;
+            string bare = name.Substring(Math.Max(name.LastIndexOf('/'), name.LastIndexOf('\\')) + 1).Trim();
+            foreach (char ch in System.IO.Path.GetInvalidFileNameChars()) bare = bare.Replace(ch.ToString(), "");
+            bare = bare.Trim('.', ' ');
+            return bare.Length == 0 ? null : bare;
         }
     }
 }
