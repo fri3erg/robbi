@@ -195,7 +195,9 @@ namespace AsteTarisio.Core
                     try
                     {
                         byte[] bytes = await _http.GetBytesAsync(target.Url, catalogUrl, PaceKind.Photo, ct).ConfigureAwait(false);
-                        if (!IsJpeg(bytes) && !IsPdf(bytes)) throw new InvalidDataException("Not a JPEG or PDF (" + bytes.Length + " bytes)");
+                        bool wantPdf = target.FilePath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+                        if (wantPdf ? !IsPdf(bytes) : !IsJpeg(bytes))
+                            throw new InvalidDataException("Not a " + (wantPdf ? "PDF" : "JPEG") + " (" + bytes.Length + " bytes)");
                         refusedInARow = 0;
                         Directory.CreateDirectory(Path.GetDirectoryName(target.FilePath));
                         string part = target.FilePath + ".part";

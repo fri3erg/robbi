@@ -101,6 +101,19 @@ namespace AsteTarisio.Tests
             Assert.Equal("c.jpg", d.Documents[0].File); // no folder tricks in the name
         }
 
+        [Theory]
+        [InlineData("cert.jpg", true, "cert.jpg")]
+        [InlineData("cert.JPEG", true, "cert.JPEG")]
+        [InlineData("letter.pdf", true, "letter.pdf")]
+        [InlineData("letter.pdf", false, "letter.pdf.jpg")]
+        [InlineData("run.exe", true, "run.exe.jpg")]
+        [InlineData("page.hta", false, "page.hta.jpg")]
+        [InlineData("noext", true, "noext.jpg")]
+        public void PhotoTargets_OnlyPictureAndPdfExtensions(string name, bool allowPdf, string expected)
+        {
+            Assert.Equal(expected, PhotoTargets.SafeExtension(name, allowPdf));
+        }
+
         [Fact]
         public void PhotoTargets_Paths()
         {
